@@ -37,3 +37,9 @@ build/
 
 ### Mac OS ###
 .DS_Store
+
+### secrect file ###
+gom_code_*.txt
+gom_code_*.py
+gom_code_New.py
+*.txt
