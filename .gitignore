@@ -43,3 +43,6 @@ gom_code_*.txt
 gom_code_*.py
 gom_code_New.py
 *.txt
+
+Document_Reference/
+Document.md
