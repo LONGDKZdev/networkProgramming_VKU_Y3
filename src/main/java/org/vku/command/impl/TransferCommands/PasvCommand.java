@@ -1,4 +1,40 @@
 package org.vku.command.impl.TransferCommands;
 
-public class PasvCommand {
+import org.vku.command.FTPCommand;
+import org.vku.data.DataConnection;
+import org.vku.session.ClientSession;
+import org.vku.util.FTPReply;
+
+import java.io.BufferedWriter;
+import java.net.InetAddress;
+
+public class PasvCommand implements FTPCommand {
+    @Override
+    public void execute(String argument, ClientSession session, BufferedWriter writer) throws Exception {
+        if (!session.isLoggedIn()) {
+            writer.write(FTPReply.REPL_530_NOT_LOGGED_IN);
+            writer.flush();
+            return;
+        }
+
+        DataConnection dataConnection = session.getDataConnection();
+        if (dataConnection == null) {
+            dataConnection = new DataConnection();
+            session.setDataConnection(dataConnection);
+        }
+
+        InetAddress inetAddress = session.getControlSocket().getLocalAddress();
+        int port = dataConnection.openPassivePort(inetAddress);
+
+        // Chuyển IP thành 4 phần a.b.c.d
+        byte[] ipBytes = inetAddress.getAddress();
+        int p1 = port / 256;
+        int p2 = port % 256;
+
+        String pasvResponse = String.format("227 Entering Passive Mode (%d,%d,%d,%d,%d,%d).\r\n",
+                ipBytes[0] & 0xFF, ipBytes[1] & 0xFF, ipBytes[2] & 0xFF, ipBytes[3] & 0xFF, p1, p2);
+
+        writer.write(pasvResponse);
+        writer.flush();
+    }
 }

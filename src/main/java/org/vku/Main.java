@@ -1,17 +1,19 @@
 package org.vku;
 
-//TIP To <b>Run</b> code, press <shortcut actionId="Run"/> or
-// click the <icon src="AllIcons.Actions.Execute"/> icon in the gutter.
+import org.vku.config.ServerConfig;
+import org.vku.server.FTPServer;
+import org.vku.server.WebServer;
+
 public class Main {
     public static void main(String[] args) {
-        //TIP Press <shortcut actionId="ShowIntentionActions"/> with your caret at the highlighted text
-        // to see how IntelliJ IDEA suggests fixing it.
-        System.out.printf("Hello and welcome!");
+        // 1. Chạy FTP Server Socket (Port 2121) trên một Thread riêng
+        new Thread(() -> {
+            FTPServer ftpServer = new FTPServer(ServerConfig.CONTROL_PORT);
+            ftpServer.start();
+        }).start();
 
-        for (int i = 1; i <= 5; i++) {
-            //TIP Press <shortcut actionId="Debug"/> to start debugging your code. We have set one <icon src="AllIcons.Debugger.Db_set_breakpoint"/> breakpoint
-            // for you, but you can always add more by pressing <shortcut actionId="ToggleLineBreakpoint"/>.
-            System.out.println("i = " + i);
-        }
+        // 2. Chạy Web UI Dashboard (Port 8008)
+        WebServer webServer = new WebServer(8008);
+        webServer.start();
     }
 }
