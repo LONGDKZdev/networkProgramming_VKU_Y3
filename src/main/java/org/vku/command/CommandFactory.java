@@ -24,6 +24,8 @@ public class CommandFactory {
         commands.put("CWD", new CwdCommand());
         commands.put("CDUP", new CdupCommand());
         commands.put("XCUP", new CdupCommand());
+        commands.put("MKD", new MkdCommand());
+        commands.put("XMKD", new MkdCommand());
 
         // Transfer Commands
         commands.put("TYPE", new TypeCommand());

@@ -7,51 +7,69 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
-public class FTPServer {
+public class FTPServer implements Runnable {
     private final int port;
     private ServerSocket serverSocket;
     private final ExecutorService threadPool;
-    private boolean isRunning = false;
+    private volatile boolean isRunning = false;
+    private Consumer<String> logger;
 
     public FTPServer(int port) {
         this.port = port;
         this.threadPool = Executors.newFixedThreadPool(ServerConfig.THREAD_POOL_SIZE);
     }
 
+    public void setLogger(Consumer<String> logger) {
+        this.logger = logger;
+    }
+
+    private void log(String msg) {
+        if (logger != null) logger.accept(msg);
+        else System.out.println(msg);
+    }
+
     public void start() {
+        new Thread(this, "FTPServer-Thread").start();
+    }
+
+    @Override
+    public void run() {
         try {
             serverSocket = new ServerSocket(port);
+            serverSocket.setReuseAddress(true);
             isRunning = true;
-            System.out.println("=================================================");
-            System.out.println("🚀 FTP Server đang chạy tại Port: " + port);
-            System.out.println("📁 Thư mục gốc: " + ServerConfig.getRootDirectory().getAbsolutePath());
-            System.out.println("=================================================");
+            log("[*] FTP Server da khoi dong tren cong: " + port);
 
-            while (isRunning) {
-                Socket clientSocket = serverSocket.accept();
-                System.out.println("🔗 Client kết nối từ: " + clientSocket.getRemoteSocketAddress());
-                threadPool.execute(new ClientHandler(clientSocket));
+            while (isRunning && !serverSocket.isClosed()) {
+                try {
+                    Socket clientSocket = serverSocket.accept();
+                    threadPool.execute(new ClientHandler(clientSocket, this.logger));
+                } catch (IOException e) {
+                    if (!isRunning) break;
+                    log("[!] Loi chap nhan ket noi: " + e.getMessage());
+                }
             }
         } catch (IOException e) {
-            if (isRunning) {
-                System.err.println("❌ Lỗi Server Socket: " + e.getMessage());
-            }
-        } finally {
-            stop();
+            log("[X] Khong the mo cong FTP " + port + ": " + e.getMessage());
         }
     }
 
-    public void stop() {
+    public synchronized void stop() {
         isRunning = false;
         try {
             if (serverSocket != null && !serverSocket.isClosed()) {
                 serverSocket.close();
             }
-            threadPool.shutdown();
-            System.out.println("🛑 FTP Server đã dừng.");
+            threadPool.shutdownNow();
+            log("[*] FTP Server da dung hoat dong.");
         } catch (IOException e) {
-            System.err.println("❌ Lỗi khi tắt Server: " + e.getMessage());
+            log("[!] Loi khi dung FTP Server: " + e.getMessage());
         }
+    }
+
+    public boolean isRunning() {
+        return isRunning;
     }
 }

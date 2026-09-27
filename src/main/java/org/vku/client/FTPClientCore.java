@@ -1,0 +1,332 @@
+package org.vku.client;
+
+import java.io.*;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+public class FTPClientCore {
+    private Socket controlSocket;
+    private BufferedReader reader;
+    private BufferedWriter writer;
+    private String host;
+    private int port;
+    private volatile boolean connected = false;
+    private Consumer<String> logger;
+    private Runnable onKickedCallback;
+    private Runnable onDisconnectedCallback;
+
+    // Hàng đợi phản hồi bất đồng bộ an toàn luồng
+    private final BlockingQueue<String> responseQueue = new LinkedBlockingQueue<>();
+    private Thread readerThread;
+
+    public void setLogger(Consumer<String> logger) {
+        this.logger = logger;
+    }
+
+    public void setOnKickedListener(Runnable callback) {
+        this.onKickedCallback = callback;
+    }
+
+    public void setOnDisconnectedListener(Runnable callback) {
+        this.onDisconnectedCallback = callback;
+    }
+
+    private void log(String msg) {
+        if (logger != null) {
+            logger.accept(msg);
+        }
+    }
+
+    public synchronized boolean connect(String host, int port, String user, String pass) {
+        try {
+            this.host = host;
+            this.port = port;
+            responseQueue.clear();
+
+            log("[*] Dang ket noi toi " + host + ":" + port + "...");
+            controlSocket = new Socket(host, port);
+            reader = new BufferedReader(new InputStreamReader(controlSocket.getInputStream(), StandardCharsets.UTF_8));
+            writer = new BufferedWriter(new OutputStreamWriter(controlSocket.getOutputStream(), StandardCharsets.UTF_8));
+
+            connected = true;
+
+            // Khởi chạy luồng ngầm đọc liên tục từ Server
+            startReaderThread();
+
+            String welcome = readResponse();
+            if (!welcome.startsWith("220")) {
+                disconnect();
+                return false;
+            }
+
+            sendCommand("USER " + user);
+            String userResp = readResponse();
+            if (userResp.startsWith("331")) {
+                sendPasswordCommand(pass);
+                String passResp = readResponse();
+                if (!passResp.startsWith("230")) {
+                    log("[!] Mat khau khong dung hoac tu choi truy cap.");
+                    disconnect();
+                    return false;
+                }
+            } else if (!userResp.startsWith("230")) {
+                disconnect();
+                return false;
+            }
+
+            sendCommand("TYPE I");
+            readResponse();
+
+            log("[*] Dang nhap thanh cong. San sang truyen nhan tep.");
+            return true;
+        } catch (Exception e) {
+            log("[!] Loi ket noi: " + e.getMessage());
+            disconnect();
+            return false;
+        }
+    }
+
+    private void startReaderThread() {
+        readerThread = new Thread(() -> {
+            try {
+                String line;
+                while (connected && (line = reader.readLine()) != null) {
+                    log("Phan hoi: " + line);
+
+                    // BẮT MÃ KICK 421 CỦA SERVER
+                    if (line.startsWith("421") && line.toLowerCase().contains("kicked")) {
+                        if (onKickedCallback != null) {
+                            onKickedCallback.run();
+                        }
+                    } else {
+                        responseQueue.offer(line);
+                    }
+                }
+            } catch (IOException e) {
+                if (connected) {
+                    log("[!] Mat ket noi voi FTP Server.");
+                }
+            } finally {
+                if (connected) {
+                    connected = false;
+                    if (onDisconnectedCallback != null) {
+                        onDisconnectedCallback.run();
+                    }
+                }
+            }
+        }, "FTPClient-Reader");
+        readerThread.setDaemon(true);
+        readerThread.start();
+    }
+
+    public synchronized void sendCommand(String command) throws IOException {
+        log("Lenh: " + command);
+        writer.write(command + "\r\n");
+        writer.flush();
+    }
+
+    private synchronized void sendPasswordCommand(String pass) throws IOException {
+        log("Lenh: PASS ******");
+        writer.write("PASS " + pass + "\r\n");
+        writer.flush();
+    }
+
+    public String readResponse() throws IOException {
+        try {
+            // Chờ nhận phản hồi từ luồng ngầm tối đa 10 giây
+            String res = responseQueue.poll(10, TimeUnit.SECONDS);
+            return res != null ? res : "";
+        } catch (InterruptedException e) {
+            return "";
+        }
+    }
+
+    private Socket openPassiveDataSocket() throws Exception {
+        sendCommand("PASV");
+        String response = readResponse();
+        if (!response.startsWith("227")) {
+            throw new IOException("Server khong ho tro Passive Mode: " + response);
+        }
+
+        int start = response.indexOf('(');
+        int end = response.indexOf(')');
+        if (start == -1 || end == -1) {
+            throw new IOException("PASV sai dinh dang: " + response);
+        }
+
+        String[] parts = response.substring(start + 1, end).split(",");
+        String dataHost = parts[0] + "." + parts[1] + "." + parts[2] + "." + parts[3];
+        int dataPort = (Integer.parseInt(parts[4]) << 8) + Integer.parseInt(parts[5]);
+
+        if ("127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host)) {
+            dataHost = host;
+        }
+
+        return new Socket(dataHost, dataPort);
+    }
+
+    public synchronized List<RemoteFileItem> listFiles() throws Exception {
+        List<RemoteFileItem> list = new ArrayList<>();
+        Socket dataSocket = openPassiveDataSocket();
+        sendCommand("LIST");
+        readResponse();
+
+        try (BufferedReader dataReader = new BufferedReader(new InputStreamReader(dataSocket.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = dataReader.readLine()) != null) {
+                String[] parts = line.split("\\s+", 9);
+                if (parts.length >= 9) {
+                    boolean isDir = parts[0].startsWith("d");
+                    long size = 0;
+                    try {
+                        size = Long.parseLong(parts[4]);
+                    } catch (Exception ignored) {}
+                    String date = parts[5] + " " + parts[6] + " " + parts[7];
+                    String name = parts[8];
+                    if (!".".equals(name) && !"..".equals(name)) {
+                        list.add(new RemoteFileItem(name, size, isDir, date));
+                    }
+                }
+            }
+        } finally {
+            dataSocket.close();
+            readResponse(); // Nhận mã 226 Closing data connection
+        }
+        return list;
+    }
+
+    public synchronized boolean uploadFile(File localFile, String remoteFileName) {
+        try {
+            Socket dataSocket = openPassiveDataSocket();
+            sendCommand("STOR " + remoteFileName);
+            String resp = readResponse();
+            if (!resp.startsWith("150")) {
+                dataSocket.close();
+                return false;
+            }
+
+            try (FileInputStream fileIn = new FileInputStream(localFile);
+                 BufferedOutputStream dataOut = new BufferedOutputStream(dataSocket.getOutputStream())) {
+                byte[] buffer = new byte[4096];
+                int bytesRead;
+                while ((bytesRead = fileIn.read(buffer)) != -1) {
+                    dataOut.write(buffer, 0, bytesRead);
+                }
+                dataOut.flush();
+            }
+            dataSocket.close();
+            readResponse();
+            return true;
+        } catch (Exception e) {
+            log("[!] Loi tai len: " + e.getMessage());
+            return false;
+        }
+    }
+
+    public synchronized boolean downloadFile(String remoteFileName, File targetLocalFile) {
+        try {
+            Socket dataSocket = openPassiveDataSocket();
+            sendCommand("RETR " + remoteFileName);
+            String resp = readResponse();
+            if (!resp.startsWith("150")) {
+                dataSocket.close();
+                return false;
+            }
+
+            try (BufferedInputStream dataIn = new BufferedInputStream(dataSocket.getInputStream());
+                 FileOutputStream fileOut = new FileOutputStream(targetLocalFile)) {
+                byte[] buffer = new byte[4096];
+                int bytesRead;
+                while ((bytesRead = dataIn.read(buffer)) != -1) {
+                    fileOut.write(buffer, 0, bytesRead);
+                }
+                fileOut.flush();
+            }
+            dataSocket.close();
+            readResponse();
+            return true;
+        } catch (Exception e) {
+            log("[!] Loi tai ve: " + e.getMessage());
+            return false;
+        }
+    }
+
+    public synchronized boolean changeDirectory(String path) {
+        try {
+            sendCommand("CWD " + path);
+            String resp = readResponse();
+            return resp.startsWith("250");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public synchronized boolean changeToParentDirectory() {
+        try {
+            sendCommand("CDUP");
+            String resp = readResponse();
+            return resp.startsWith("200") || resp.startsWith("250");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public synchronized String printWorkingDirectory() {
+        try {
+            sendCommand("PWD");
+            String resp = readResponse();
+            int firstQuote = resp.indexOf('"');
+            int lastQuote = resp.lastIndexOf('"');
+            if (firstQuote != -1 && lastQuote > firstQuote) {
+                return resp.substring(firstQuote + 1, lastQuote);
+            }
+        } catch (Exception ignored) {}
+        return "/";
+    }
+
+    public synchronized boolean deleteFile(String fileName) {
+        try {
+            sendCommand("DELE " + fileName);
+            String resp = readResponse();
+            return resp.startsWith("250");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public synchronized boolean makeDirectory(String dirName) {
+        try {
+            sendCommand("MKD " + dirName);
+            String resp = readResponse();
+            return resp.startsWith("257");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public synchronized void disconnect() {
+        connected = false;
+        try {
+            if (writer != null) {
+                writer.write("QUIT\r\n");
+                writer.flush();
+            }
+        } catch (Exception ignored) {}
+        try {
+            if (controlSocket != null && !controlSocket.isClosed()) {
+                controlSocket.close();
+            }
+        } catch (Exception ignored) {}
+        log("[*] Da ngat ket noi khoi FTP Server.");
+    }
+
+    public boolean isConnected() {
+        return connected;
+    }
+}
