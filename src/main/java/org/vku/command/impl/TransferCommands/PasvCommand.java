@@ -26,11 +26,11 @@ public class PasvCommand implements FTPCommand {
         InetAddress inetAddress = session.getControlSocket().getLocalAddress();
         int port = dataConnection.openPassivePort(inetAddress);
 
-        // Chuyển IP thành 4 phần a.b.c.d
         byte[] ipBytes = inetAddress.getAddress();
-        int p1 = port / 256;
-        int p2 = port % 256;
+        int p1 = (port >> 8) & 0xFF;
+        int p2 = port & 0xFF;
 
+        // BẮT BUỘC DÙNG DẤU PHẨY THEO CHUẨN RFC 959: (h1,h2,h3,h4,p1,p2)
         String pasvResponse = String.format("227 Entering Passive Mode (%d,%d,%d,%d,%d,%d).\r\n",
                 ipBytes[0] & 0xFF, ipBytes[1] & 0xFF, ipBytes[2] & 0xFF, ipBytes[3] & 0xFF, p1, p2);
 

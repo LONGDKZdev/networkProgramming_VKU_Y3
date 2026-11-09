@@ -21,7 +21,6 @@ public class FTPClientCore {
     private Runnable onKickedCallback;
     private Runnable onDisconnectedCallback;
 
-    // Hàng đợi phản hồi bất đồng bộ an toàn luồng
     private final BlockingQueue<String> responseQueue = new LinkedBlockingQueue<>();
     private Thread readerThread;
 
@@ -55,8 +54,6 @@ public class FTPClientCore {
             writer = new BufferedWriter(new OutputStreamWriter(controlSocket.getOutputStream(), StandardCharsets.UTF_8));
 
             connected = true;
-
-            // Khởi chạy luồng ngầm đọc liên tục từ Server
             startReaderThread();
 
             String welcome = readResponse();
@@ -99,7 +96,6 @@ public class FTPClientCore {
                 while (connected && (line = reader.readLine()) != null) {
                     log("Phan hoi: " + line);
 
-                    // BẮT MÃ KICK 421 CỦA SERVER
                     if (line.startsWith("421") && line.toLowerCase().contains("kicked")) {
                         if (onKickedCallback != null) {
                             onKickedCallback.run();
@@ -139,7 +135,6 @@ public class FTPClientCore {
 
     public String readResponse() throws IOException {
         try {
-            // Chờ nhận phản hồi từ luồng ngầm tối đa 10 giây
             String res = responseQueue.poll(10, TimeUnit.SECONDS);
             return res != null ? res : "";
         } catch (InterruptedException e) {
@@ -161,14 +156,14 @@ public class FTPClientCore {
         }
 
         String[] parts = response.substring(start + 1, end).split(",");
-        String dataHost = parts[0] + "." + parts[1] + "." + parts[2] + "." + parts[3];
         int dataPort = (Integer.parseInt(parts[4]) << 8) + Integer.parseInt(parts[5]);
 
-        if ("127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host)) {
-            dataHost = host;
-        }
+        String dataHost = (this.host != null && !this.host.isEmpty()) ? this.host :
+                (parts[0] + "." + parts[1] + "." + parts[2] + "." + parts[3]);
 
-        return new Socket(dataHost, dataPort);
+        Socket dataSocket = new Socket();
+        dataSocket.connect(new java.net.InetSocketAddress(dataHost, dataPort), 10000);
+        return dataSocket;
     }
 
     public synchronized List<RemoteFileItem> listFiles() throws Exception {
@@ -196,7 +191,7 @@ public class FTPClientCore {
             }
         } finally {
             dataSocket.close();
-            readResponse(); // Nhận mã 226 Closing data connection
+            readResponse();
         }
         return list;
     }
@@ -255,6 +250,64 @@ public class FTPClientCore {
             log("[!] Loi tai ve: " + e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * NÂNG CẤP KIỂU GOOGLE DRIVE: Tải lên toàn bộ thư mục và cây tệp con đệ quy
+     */
+    public synchronized boolean uploadFolderRecursive(File localFolder) {
+        if (localFolder == null || !localFolder.isDirectory()) return false;
+        String folderName = localFolder.getName();
+
+        // 1. Tạo thư mục tương ứng trên Server
+        makeDirectory(folderName);
+
+        // 2. Chuyển vào thư mục vừa tạo
+        if (!changeDirectory(folderName)) return false;
+
+        File[] files = localFolder.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                if (file.isDirectory()) {
+                    uploadFolderRecursive(file);
+                } else {
+                    uploadFile(file, file.getName());
+                }
+            }
+        }
+
+        // 3. Lùi lại thư mục cha sau khi hoàn tất nhánh
+        changeToParentDirectory();
+        return true;
+    }
+
+    /**
+     * NÂNG CẤP KIỂU GOOGLE DRIVE: Tải về toàn bộ thư mục từ máy chủ đệ quy
+     */
+    public synchronized boolean downloadFolderRecursive(String remoteFolderName, File localDestParentDir) {
+        File newLocalFolder = new File(localDestParentDir, remoteFolderName);
+        if (!newLocalFolder.exists()) {
+            newLocalFolder.mkdirs();
+        }
+
+        if (!changeDirectory(remoteFolderName)) return false;
+
+        try {
+            List<RemoteFileItem> remoteItems = listFiles();
+            for (RemoteFileItem item : remoteItems) {
+                if (item.isDirectory()) {
+                    downloadFolderRecursive(item.getName(), newLocalFolder);
+                } else {
+                    File targetFile = new File(newLocalFolder, item.getName());
+                    downloadFile(item.getName(), targetFile);
+                }
+            }
+        } catch (Exception e) {
+            log("[!] Loi duyet thu muc tai ve: " + e.getMessage());
+        }
+
+        changeToParentDirectory();
+        return true;
     }
 
     public synchronized boolean changeDirectory(String path) {
@@ -324,6 +377,36 @@ public class FTPClientCore {
             }
         } catch (Exception ignored) {}
         log("[*] Da ngat ket noi khoi FTP Server.");
+    }
+
+    public synchronized boolean registerAccount(String host, int port, String user, String pass) {
+        try (Socket sock = new Socket(host, port);
+             BufferedReader tempReader = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
+             BufferedWriter tempWriter = new BufferedWriter(new OutputStreamWriter(sock.getOutputStream(), StandardCharsets.UTF_8))) {
+
+            // 1. Đọc dòng chào mừng 220 của Server
+            String welcome = tempReader.readLine();
+            if (welcome == null || !welcome.startsWith("220")) {
+                return false;
+            }
+
+            // 2. Gửi lệnh REGISTER
+            tempWriter.write("REGISTER " + user + " " + pass + "\r\n");
+            tempWriter.flush();
+
+            // 3. Đọc chính xác phản hồi từ Server
+            String resp = tempReader.readLine();
+            if (resp == null) {
+                return false;
+            }
+
+            // Chỉ chấp nhận thành công khi server trả về đúng mã 200
+            return resp.startsWith("200");
+
+        } catch (Exception e) {
+            log("[!] Lỗi đăng ký tài khoản từ xa: " + e.getMessage());
+            return false;
+        }
     }
 
     public boolean isConnected() {

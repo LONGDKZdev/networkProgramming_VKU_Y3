@@ -11,15 +11,14 @@ public class DataConnection {
     private int activePort;
     private boolean isPassive = false;
 
-    // Chế độ Passive (Server mở cổng chờ Client kết nối vào)
+    // Chế độ Passive: Lắng nghe trên mọi card mạng (0.0.0.0) để không bị chặn
     public int openPassivePort(InetAddress localAddress) throws IOException {
         close();
-        passiveServerSocket = new ServerSocket(0, 1, localAddress); // Cổng 0 để OS tự cấp cổng rảnh ngẫu nhiên
+        passiveServerSocket = new ServerSocket(0, 50, null); // null = 0.0.0.0 (chấp nhận mọi kết nối)
         isPassive = true;
         return passiveServerSocket.getLocalPort();
     }
 
-    // Chế độ Active (Client báo IP/Port, Server sẽ chủ động kết nối tới)
     public void setActiveAddress(String host, int port) {
         close();
         this.activeHost = host;
@@ -27,15 +26,14 @@ public class DataConnection {
         this.isPassive = false;
     }
 
-    // Mở Socket truyền dữ liệu thực tế
     public Socket getDataSocket() throws IOException {
         if (isPassive) {
             if (passiveServerSocket == null || passiveServerSocket.isClosed()) {
                 throw new IOException("Passive ServerSocket chưa được khởi tạo hoặc đã đóng.");
             }
-            passiveServerSocket.setSoTimeout(10000); // Chờ tối đa 10s
+            passiveServerSocket.setSoTimeout(15000); // Tăng thời gian chờ lên 15 giây
             Socket socket = passiveServerSocket.accept();
-            passiveServerSocket.close(); // Đóng ngay ServerSocket sau khi đã chấp nhận 1 luồng dữ liệu
+            passiveServerSocket.close();
             return socket;
         } else {
             if (activeHost == null || activePort <= 0) {

@@ -15,7 +15,8 @@ import java.util.Date;
 import java.util.List;
 
 public class FileZillaClientGUI extends JFrame {
-    private final FTPClientCore ftpCore = new FTPClientCore();
+    // Để ftpCore không là final để nhận phiên từ LoginDialog
+    private FTPClientCore ftpCore;
 
     // Top Controls
     private JTextField txtHost, txtPort;
@@ -53,7 +54,14 @@ public class FileZillaClientGUI extends JFrame {
     };
 
     public FileZillaClientGUI() {
-        super("FileZilla Client - VKU FTP Edition (RFC 959)");
+        this(new FTPClientCore(), null, 0, null);
+    }
+
+    // Constructor chuẩn nhận phiên từ LoginDialog
+    public FileZillaClientGUI(FTPClientCore existingCore, String host, int port, String user) {
+        super("VKU Drive & FileZilla Client Suite (RFC 959)");
+        this.ftpCore = (existingCore != null) ? existingCore : new FTPClientCore();
+
         applyTheme(THEMES[0][1]);
         initComponents();
         setupEvents();
@@ -64,10 +72,10 @@ public class FileZillaClientGUI extends JFrame {
         }
         loadLocalDirectory(publicFolder);
 
-        setSize(1200, 750);
+        setSize(1240, 760);
         setMinimumSize(new Dimension(850, 500));
         setLocationRelativeTo(null);
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
 
         SwingUtilities.invokeLater(() -> {
             mainSplit.setDividerLocation(140);
@@ -80,6 +88,29 @@ public class FileZillaClientGUI extends JFrame {
                 dualPane.setDividerLocation(0.5);
             }
         });
+
+        // Nếu đã kết nối từ trước qua LoginDialog -> Khởi tạo đồng bộ ngay
+        if (host != null && port > 0 && user != null && ftpCore.isConnected()) {
+            txtHost.setText(host);
+            txtPort.setText(String.valueOf(port));
+            cbUser.setSelectedItem(user);
+            btnConnect.setEnabled(false);
+            btnDisconnect.setEnabled(true);
+
+            if (!"anonymous".equalsIgnoreCase(user)) {
+                File userLocalFolder = new File("./ftp_storage_client/users/" + user.toLowerCase());
+                if (!userLocalFolder.exists()) userLocalFolder.mkdirs();
+                loadLocalDirectory(userLocalFolder);
+            }
+
+            // Đồng bộ lại Logger cho Core
+            ftpCore.setLogger(msg -> SwingUtilities.invokeLater(() -> {
+                logArea.append(msg + "\n");
+                logArea.setCaretPosition(logArea.getDocument().getLength());
+            }));
+
+            new Thread(this::refreshRemote).start();
+        }
     }
 
     private void applyTheme(String lafClassName) {
@@ -108,10 +139,9 @@ public class FileZillaClientGUI extends JFrame {
 
         txtHost = new JTextField(getPreferredLanIP(), 11);
 
-        // NÂNG CẤP: ComboBox có thể vừa chọn vừa tự gõ
         String[] defaultUsers = {"long", "loc", "vhl", "anonymous", "admin", "user1"};
         cbUser = new JComboBox<>(defaultUsers);
-        cbUser.setEditable(true); // Cho phép tự gõ tên mới
+        cbUser.setEditable(true);
         cbUser.setPreferredSize(new Dimension(105, 25));
 
         txtPass = new JPasswordField("123456", 7);
@@ -121,11 +151,11 @@ public class FileZillaClientGUI extends JFrame {
         btnTogglePass.setMargin(new Insets(2, 4, 2, 4));
         btnTogglePass.setFocusPainted(false);
 
-        btnConnect = new JButton("Kết nối nhanh");
+        btnConnect = new JButton("Kết nối");
         btnConnect.setFont(new Font("Segoe UI", Font.BOLD, 12));
         btnConnect.setFocusPainted(false);
 
-        btnDisconnect = new JButton("Ngắt kết nối");
+        btnDisconnect = new JButton("Ngắt");
         btnDisconnect.setEnabled(false);
 
         btnRegister = new JButton("➕ Đăng ký");
@@ -160,7 +190,7 @@ public class FileZillaClientGUI extends JFrame {
         logArea.setLineWrap(true);
         logArea.setWrapStyleWord(true);
         JScrollPane logScroll = new JScrollPane(logArea);
-        logScroll.setBorder(BorderFactory.createTitledBorder("Nhật ký thông điệp (Message Log)"));
+        logScroll.setBorder(BorderFactory.createTitledBorder("Nhật ký thông điệp mạng (Console Log)"));
         logScroll.setPreferredSize(new Dimension(0, 140));
         mainSplit.setTopComponent(logScroll);
 
@@ -171,7 +201,7 @@ public class FileZillaClientGUI extends JFrame {
 
         // BẢNG TRÁI: LOCAL PC
         JPanel pnlLocal = new JPanel(new BorderLayout(4, 4));
-        pnlLocal.setBorder(BorderFactory.createTitledBorder("Máy cục bộ (Local Site)"));
+        pnlLocal.setBorder(BorderFactory.createTitledBorder("Kho máy khách (Local Drive)"));
         pnlLocal.setMinimumSize(new Dimension(300, 200));
 
         JPanel pnlLocalTop = new JPanel(new BorderLayout(4, 4));
@@ -179,13 +209,15 @@ public class FileZillaClientGUI extends JFrame {
         txtLocalPath.setEditable(false);
 
         JPanel pnlLocalBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-        JButton btnLocalUpload = new JButton("⬆ Tải lên");
-        JButton btnLocalNewFolder = new JButton("📁 Tạo mục");
+        JButton btnLocalUpload = new JButton("⬆ Tải tệp");
+        JButton btnLocalUploadFolder = new JButton("📁 Tải thư mục");
+        JButton btnLocalNewFolder = new JButton("➕ Tạo mục");
         JButton btnLocalDel = new JButton("🗑 Xóa");
-        JButton btnLocalChoose = new JButton("📂 Đổi thư mục");
+        JButton btnLocalChoose = new JButton("📂 Đổi kho");
         JButton btnLocalUp = new JButton("⬆ Lên");
 
         pnlLocalBtns.add(btnLocalUpload);
+        pnlLocalBtns.add(btnLocalUploadFolder);
         pnlLocalBtns.add(btnLocalNewFolder);
         pnlLocalBtns.add(btnLocalDel);
         pnlLocalBtns.add(btnLocalChoose);
@@ -195,7 +227,7 @@ public class FileZillaClientGUI extends JFrame {
         pnlLocalTop.add(pnlLocalBtns, BorderLayout.EAST);
         pnlLocal.add(pnlLocalTop, BorderLayout.NORTH);
 
-        modelLocal = new DefaultTableModel(new String[]{"Tên tập tin", "Kích thước (Bytes)", "Ngày sửa đổi"}, 0) {
+        modelLocal = new DefaultTableModel(new String[]{"Tên tập tin / Thư mục", "Kích thước (Bytes)", "Ngày sửa đổi"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         tblLocal = new JTable(modelLocal);
@@ -205,7 +237,7 @@ public class FileZillaClientGUI extends JFrame {
 
         // BẢNG PHẢI: REMOTE FTP SERVER
         JPanel pnlRemote = new JPanel(new BorderLayout(4, 4));
-        pnlRemote.setBorder(BorderFactory.createTitledBorder("Máy chủ FTP từ xa (Remote Site)"));
+        pnlRemote.setBorder(BorderFactory.createTitledBorder("Kho máy chủ đám mây (Cloud Storage)"));
         pnlRemote.setMinimumSize(new Dimension(300, 200));
 
         JPanel pnlRemoteTop = new JPanel(new BorderLayout(4, 4));
@@ -213,13 +245,15 @@ public class FileZillaClientGUI extends JFrame {
         txtRemotePath.setEditable(false);
 
         JPanel pnlRemoteBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-        JButton btnRemoteDownload = new JButton("⬇ Tải về");
-        JButton btnRemoteNewFolder = new JButton("📁 Tạo mục");
+        JButton btnRemoteDownload = new JButton("⬇ Tải về tệp");
+        JButton btnRemoteDownloadFolder = new JButton("📁 Tải cả thư mục");
+        JButton btnRemoteNewFolder = new JButton("➕ Tạo mục");
         JButton btnRemoteDel = new JButton("🗑 Xóa");
         JButton btnRemoteRefresh = new JButton("🔄 Làm mới");
         JButton btnRemoteUp = new JButton("⬆ Lên");
 
         pnlRemoteBtns.add(btnRemoteDownload);
+        pnlRemoteBtns.add(btnRemoteDownloadFolder);
         pnlRemoteBtns.add(btnRemoteNewFolder);
         pnlRemoteBtns.add(btnRemoteDel);
         pnlRemoteBtns.add(btnRemoteRefresh);
@@ -229,7 +263,7 @@ public class FileZillaClientGUI extends JFrame {
         pnlRemoteTop.add(pnlRemoteBtns, BorderLayout.EAST);
         pnlRemote.add(pnlRemoteTop, BorderLayout.NORTH);
 
-        modelRemote = new DefaultTableModel(new String[]{"Tên tập tin", "Kích thước (Bytes)", "Ngày sửa đổi"}, 0) {
+        modelRemote = new DefaultTableModel(new String[]{"Tên tập tin / Thư mục", "Kích thước (Bytes)", "Ngày sửa đổi"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         tblRemote = new JTable(modelRemote);
@@ -246,6 +280,7 @@ public class FileZillaClientGUI extends JFrame {
         }));
 
         btnLocalUpload.addActionListener(e -> uploadSelectedLocalFile());
+        btnLocalUploadFolder.addActionListener(e -> uploadSelectedLocalFolder());
         btnLocalNewFolder.addActionListener(e -> createLocalFolder());
         btnLocalDel.addActionListener(e -> deleteSelectedLocalFile());
         btnLocalChoose.addActionListener(e -> chooseLocalFolder());
@@ -256,6 +291,7 @@ public class FileZillaClientGUI extends JFrame {
         });
 
         btnRemoteDownload.addActionListener(e -> downloadSelectedRemoteFile());
+        btnRemoteDownloadFolder.addActionListener(e -> downloadSelectedRemoteFolder());
         btnRemoteNewFolder.addActionListener(e -> createRemoteFolder());
         btnRemoteDel.addActionListener(e -> deleteSelectedRemoteFile());
         btnRemoteRefresh.addActionListener(e -> {
@@ -276,14 +312,9 @@ public class FileZillaClientGUI extends JFrame {
         });
     }
 
-
-
     private void setupEvents() {
-        // Đăng ký nhận sự kiện Kick đếm ngược 5 giây từ Server
-        // Lắng nghe sự kiện Kick từ Server
         ftpCore.setOnKickedListener(() -> SwingUtilities.invokeLater(this::showKickCountdownDialog));
 
-        // Lắng nghe sự kiện ngắt kết nối đột ngột
         ftpCore.setOnDisconnectedListener(() -> SwingUtilities.invokeLater(() -> {
             btnConnect.setEnabled(true);
             btnDisconnect.setEnabled(false);
@@ -300,7 +331,6 @@ public class FileZillaClientGUI extends JFrame {
             }
         });
 
-        // Xử lý tự động khi chọn Anonymous
         cbUser.addActionListener(e -> {
             Object selected = cbUser.getSelectedItem();
             if (selected != null) {
@@ -350,26 +380,6 @@ public class FileZillaClientGUI extends JFrame {
                 }
             }
         });
-
-        JPopupMenu localMenu = new JPopupMenu();
-        JMenuItem mnuUpload = new JMenuItem("Tải lên Máy chủ (STOR)");
-        JMenuItem mnuLocalDel = new JMenuItem("Xóa tệp cục bộ");
-        localMenu.add(mnuUpload);
-        localMenu.add(mnuLocalDel);
-        tblLocal.setComponentPopupMenu(localMenu);
-
-        mnuUpload.addActionListener(e -> uploadSelectedLocalFile());
-        mnuLocalDel.addActionListener(e -> deleteSelectedLocalFile());
-
-        JPopupMenu remoteMenu = new JPopupMenu();
-        JMenuItem mnuDownload = new JMenuItem("Tải về Máy tính (RETR)");
-        JMenuItem mnuRemoteDel = new JMenuItem("Xóa tệp trên Server (DELE)");
-        remoteMenu.add(mnuDownload);
-        remoteMenu.add(mnuRemoteDel);
-        tblRemote.setComponentPopupMenu(remoteMenu);
-
-        mnuDownload.addActionListener(e -> downloadSelectedRemoteFile());
-        mnuRemoteDel.addActionListener(e -> deleteSelectedRemoteFile());
     }
 
     private void registerAction() {
@@ -390,15 +400,23 @@ public class FileZillaClientGUI extends JFrame {
                 return;
             }
 
-            boolean ok = UserManager.registerUser(u, p);
-            if (ok) {
-                JOptionPane.showMessageDialog(this, "Đăng ký thành công!\nĐã cấp thư mục riêng: ./ftp_storage_server/users/" + u);
-                cbUser.addItem(u);
-                cbUser.setSelectedItem(u);
-                txtPass.setText(p);
-            } else {
-                JOptionPane.showMessageDialog(this, "Tên tài khoản đã tồn tại trên Server!", "Lỗi đăng ký", JOptionPane.ERROR_MESSAGE);
-            }
+            String host = txtHost.getText().trim();
+            int port = Integer.parseInt(txtPort.getText().trim());
+
+            new Thread(() -> {
+                boolean ok = ftpCore.registerAccount(host, port, u, p);
+                SwingUtilities.invokeLater(() -> {
+                    if (ok) {
+                        JOptionPane.showMessageDialog(this, "Đăng ký thành công tài khoản [" + u + "] trên Server!");
+                        cbUser.addItem(u);
+                        cbUser.setSelectedItem(u);
+                        txtPass.setText(p);
+                    } else {
+                        JOptionPane.showMessageDialog(this, "Đăng ký thất bại! Tài khoản [" + u + "] đã tồn tại hoặc mất kết nối tới Server.", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                        // Không thực hiện cbUser.setSelectedItem(u) khi trùng tài khoản
+                    }
+                });
+            }).start();
         }
     }
 
@@ -411,7 +429,7 @@ public class FileZillaClientGUI extends JFrame {
         if (row == -1) return;
         String rawName = (String) modelLocal.getValueAt(row, 0);
         if (rawName.startsWith("📁 ")) {
-            JOptionPane.showMessageDialog(this, "Vui lòng chọn tệp tin đơn lẻ để tải lên.");
+            uploadSelectedLocalFolder();
             return;
         }
         File fileToUpload = new File(currentLocalDir, rawName);
@@ -421,15 +439,53 @@ public class FileZillaClientGUI extends JFrame {
         }).start();
     }
 
+    private void uploadSelectedLocalFolder() {
+        if (!ftpCore.isConnected()) {
+            JOptionPane.showMessageDialog(this, "Vui lòng kết nối tới FTP Server trước!");
+            return;
+        }
+        int row = tblLocal.getSelectedRow();
+        if (row == -1) return;
+        String rawName = (String) modelLocal.getValueAt(row, 0);
+        File folderToUpload = new File(currentLocalDir, rawName.replace("📁 ", ""));
+        if (!folderToUpload.isDirectory()) {
+            uploadSelectedLocalFile();
+            return;
+        }
+
+        new Thread(() -> {
+            ftpCore.uploadFolderRecursive(folderToUpload);
+            refreshRemote();
+        }).start();
+    }
+
     private void downloadSelectedRemoteFile() {
         int row = tblRemote.getSelectedRow();
         if (row == -1) return;
         String rawName = (String) modelRemote.getValueAt(row, 0);
-        if (rawName.startsWith("📁 ")) return;
+        if (rawName.startsWith("📁 ")) {
+            downloadSelectedRemoteFolder();
+            return;
+        }
         File targetLocal = new File(currentLocalDir, rawName);
         new Thread(() -> {
             boolean ok = ftpCore.downloadFile(rawName, targetLocal);
             if (ok) loadLocalDirectory(currentLocalDir);
+        }).start();
+    }
+
+    private void downloadSelectedRemoteFolder() {
+        int row = tblRemote.getSelectedRow();
+        if (row == -1) return;
+        String rawName = (String) modelRemote.getValueAt(row, 0);
+        if (!rawName.startsWith("📁 ")) {
+            downloadSelectedRemoteFile();
+            return;
+        }
+        String folderName = rawName.replace("📁 ", "");
+        new Thread(() -> {
+            ftpCore.downloadFolderRecursive(folderName, currentLocalDir);
+            loadLocalDirectory(currentLocalDir);
         }).start();
     }
 
@@ -438,18 +494,31 @@ public class FileZillaClientGUI extends JFrame {
         if (row == -1) return;
         String rawName = (String) modelLocal.getValueAt(row, 0);
         File target = new File(currentLocalDir, rawName.replace("📁 ", ""));
-        int confirm = JOptionPane.showConfirmDialog(this, "Xóa tệp/thư mục cục bộ: " + target.getName() + "?", "Xác nhận", JOptionPane.YES_NO_OPTION);
+        int confirm = JOptionPane.showConfirmDialog(this, "Xác nhận xóa: " + target.getName() + "?", "Xác nhận", JOptionPane.YES_NO_OPTION);
         if (confirm == JOptionPane.YES_OPTION) {
-            target.delete();
+            deleteLocalRecursive(target);
             loadLocalDirectory(currentLocalDir);
         }
+    }
+
+    private void deleteLocalRecursive(File file) {
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File c : children) deleteLocalRecursive(c);
+            }
+        }
+        file.delete();
     }
 
     private void deleteSelectedRemoteFile() {
         int row = tblRemote.getSelectedRow();
         if (row == -1) return;
         String rawName = (String) modelRemote.getValueAt(row, 0);
-        if (rawName.startsWith("📁 ")) return;
+        if (rawName.startsWith("📁 ")) {
+            JOptionPane.showMessageDialog(this, "Tính năng xóa thư mục máy chủ đang được bảo vệ an toàn.");
+            return;
+        }
         int confirm = JOptionPane.showConfirmDialog(this, "Bạn có chắc muốn xóa file: " + rawName + " trên Server?", "Xác nhận", JOptionPane.YES_NO_OPTION);
         if (confirm == JOptionPane.YES_OPTION) {
             new Thread(() -> {
@@ -559,7 +628,10 @@ public class FileZillaClientGUI extends JFrame {
                 }
             });
         } catch (Exception e) {
-            ftpCore.disconnect();
+            SwingUtilities.invokeLater(() -> {
+                logArea.append("[!] Khong the tai danh sach tep: " + e.getMessage() + "\n");
+                logArea.setCaretPosition(logArea.getDocument().getLength());
+            });
         }
     }
 
@@ -587,7 +659,6 @@ public class FileZillaClientGUI extends JFrame {
     }
 
     private void showKickCountdownDialog() {
-        // Dùng JDialog modeless (modal = false) để không khóa luồng giao diện Swing
         JDialog dialog = new JDialog(this, "[!] CANH BAO TU QUAN TRI VIEN", false);
         dialog.setLayout(new BorderLayout(10, 10));
         dialog.setSize(440, 180);
@@ -614,23 +685,6 @@ public class FileZillaClientGUI extends JFrame {
 
         countdownTimer.start();
         dialog.setVisible(true);
-    }
-
-    private Timer createCountdownTimer(JLabel lblMsg, JDialog dialog) {
-        Timer countdownTimer = new Timer(1000, null);
-        final int[] secondsLeft = {5};
-
-        countdownTimer.addActionListener(e -> {
-            secondsLeft[0]--;
-            if (secondsLeft[0] > 0) {
-                lblMsg.setText("<html><center><b style='color:red; font-size:14px;'>BẠN ĐÃ BỊ QUẢN TRỊ VIÊN KICK KHỎI SERVER!</b><br><br>Kết nối sẽ tự động đóng sau: <b style='font-size:16px; color:#2563eb;'>" + secondsLeft[0] + "</b> giây...</center></html>");
-            } else {
-                countdownTimer.stop();
-                dialog.dispose();
-                disconnectAction();
-            }
-        });
-        return countdownTimer;
     }
 
     public static void main(String[] args) {

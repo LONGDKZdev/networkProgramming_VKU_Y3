@@ -1,5 +1,6 @@
 package org.vku.server;
 
+import org.vku.auth.UserManager;
 import org.vku.config.ServerConfig;
 import org.vku.session.SessionManager;
 
@@ -11,33 +12,42 @@ import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
+import java.text.SimpleDateFormat;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Enumeration;
 import java.util.List;
 
 public class FTPServerGUI extends JFrame {
     private JComboBox<String> cbIpList;
-    private JTextField txtFtpPort, txtWebPort, txtStorageDir;
-    private JButton btnChooseDir, btnStart, btnStop, btnOpenWeb, btnKick;
+    private JTextField txtFtpPort, txtStorageDir;
+    private JButton btnChooseDir, btnStart, btnStop, btnKick, btnAddUser;
     private JTextArea txtLogs;
-    private JTable tblSessions;
-    private DefaultTableModel modelSessions;
+    private JTable tblSessions, tblUsers;
+    private DefaultTableModel modelSessions, modelUsers;
+
+    // Thành phần quản trị File trực tiếp trên Server (Thay thế Web cũ)
+    private JTextField txtServerCurrentPath;
+    private JTable tblServerStorage;
+    private DefaultTableModel modelServerStorage;
+    private File currentServerDir;
 
     private FTPServer ftpServer;
-    private WebServer webServer;
     private boolean isRunning = false;
 
     public FTPServerGUI() {
-        super("FTP Central Server Manager & Controller - VKU");
+        super("FTP Central Cloud Server Manager (Java Swing Pure) - VKU");
         applyTheme();
         initComponents();
         setupEvents();
         setupSessionListener();
-        setSize(1100, 650);
+        loadUsersTable();
+        refreshServerStorageView(ServerConfig.getRootDirectory());
+        setSize(1220, 720);
         setLocationRelativeTo(null);
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
     }
 
     private void applyTheme() {
@@ -55,47 +65,46 @@ public class FTPServerGUI extends JFrame {
 
         // 1. THANH CẤU HÌNH (NORTH)
         JPanel topContainer = new JPanel(new GridLayout(2, 1, 4, 4));
-        topContainer.setBorder(BorderFactory.createTitledBorder("Cau hinh Thong so Mang & Cong Lang Nghe"));
+        topContainer.setBorder(BorderFactory.createTitledBorder("Cấu hình Thông số Mạng & Kho Lưu trữ Server"));
 
         JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
         List<String> ips = getAllLocalIPv4();
         cbIpList = new JComboBox<>(ips.toArray(new String[0]));
         cbIpList.setPreferredSize(new Dimension(380, 26));
 
-        txtFtpPort = new JTextField(String.valueOf(ServerConfig.CONTROL_PORT), 5);
-        txtWebPort = new JTextField(String.valueOf(ServerConfig.WEB_PORT), 5);
+        txtFtpPort = new JTextField(String.valueOf(ServerConfig.CONTROL_PORT), 6);
 
-        btnStart = new JButton("[>] Khoi Dong Server");
+        btnStart = new JButton("[>] Khởi Động Server");
         btnStart.setFont(new Font("Segoe UI", Font.BOLD, 12));
 
-        btnStop = new JButton("[X] Dung Server");
+        btnStop = new JButton("[X] Dừng Server");
         btnStop.setFont(new Font("Segoe UI", Font.BOLD, 12));
         btnStop.setEnabled(false);
 
-        btnOpenWeb = new JButton("[Web] Mo Web Monitor");
+        btnAddUser = new JButton("➕ Tạo Tài Khoản Mới");
 
-        row1.add(new JLabel("IP Card mang:")); row1.add(cbIpList);
-        row1.add(new JLabel("Cong FTP:")); row1.add(txtFtpPort);
-        row1.add(new JLabel("Cong Web:")); row1.add(txtWebPort);
+        row1.add(new JLabel("IP Card mạng:")); row1.add(cbIpList);
+        row1.add(new JLabel("Cổng FTP:")); row1.add(txtFtpPort);
         row1.add(btnStart);
         row1.add(btnStop);
-        row1.add(btnOpenWeb);
+        row1.add(btnAddUser);
         topContainer.add(row1);
 
         JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        txtStorageDir = new JTextField(new File(ServerConfig.ROOT_DIRECTORY).getAbsolutePath(), 50);
-        btnChooseDir = new JButton("Doi thu muc");
-        row2.add(new JLabel("Kho Server:"));
+        txtStorageDir = new JTextField(new File(ServerConfig.ROOT_DIRECTORY).getAbsolutePath(), 55);
+        btnChooseDir = new JButton("Đổi thư mục kho");
+        row2.add(new JLabel("Kho máy chủ:"));
         row2.add(txtStorageDir);
         row2.add(btnChooseDir);
         topContainer.add(row2);
 
         add(topContainer, BorderLayout.NORTH);
 
-        // 2. KHU VỰC TRUNG TÂM
+        // 2. KHU VỰC TRUNG TÂM (SPLIT 2 BÊN)
         JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT);
-        splitPane.setResizeWeight(0.48);
+        splitPane.setResizeWeight(0.40);
 
+        // Bên trái: Log thời gian thực
         txtLogs = new JTextArea();
         txtLogs.setEditable(false);
         txtLogs.setBackground(new Color(15, 23, 42));
@@ -104,27 +113,153 @@ public class FTPServerGUI extends JFrame {
         txtLogs.setLineWrap(true);
         txtLogs.setWrapStyleWord(true);
         JScrollPane logScroll = new JScrollPane(txtLogs);
-        logScroll.setBorder(BorderFactory.createTitledBorder("Nhat Ky Thoi Gian Thuc (Ket Noi / Roi / Thao Tac)"));
+        logScroll.setBorder(BorderFactory.createTitledBorder("Nhật Ký Mạng (Thời gian thực)"));
         splitPane.setLeftComponent(logScroll);
 
-        JPanel pnlRight = new JPanel(new BorderLayout(4, 4));
-        pnlRight.setBorder(BorderFactory.createTitledBorder("Giam Sat Nguoi Dung Dang Hoat Dong (Active Sessions)"));
+        // Bên phải: TabbedPane quản lý
+        JTabbedPane rightTabbed = new JTabbedPane();
 
-        modelSessions = new DefaultTableModel(new String[]{"Ma Phien", "Tai Khoan", "IP / Port", "Gio Vao", "Hanh Dong"}, 0) {
+        // TAB 1: Giám sát phiên hoạt động
+        JPanel pnlSessions = new JPanel(new BorderLayout(4, 4));
+        modelSessions = new DefaultTableModel(new String[]{"Mã Phiên", "Tài Khoản", "IP / Port", "Giờ Vào", "Hành Động"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         tblSessions = new JTable(modelSessions);
         tblSessions.setRowHeight(24);
-        pnlRight.add(new JScrollPane(tblSessions), BorderLayout.CENTER);
+        pnlSessions.add(new JScrollPane(tblSessions), BorderLayout.CENTER);
 
         JPanel pnlKickBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 4));
-        btnKick = new JButton("[!] Kick (Ngat ket noi)");
+        btnKick = new JButton("[!] Kick Tài Khoản");
         btnKick.setFont(new Font("Segoe UI", Font.BOLD, 12));
         pnlKickBar.add(btnKick);
-        pnlRight.add(pnlKickBar, BorderLayout.SOUTH);
+        pnlSessions.add(pnlKickBar, BorderLayout.SOUTH);
+        rightTabbed.addTab("Người Dùng Online", pnlSessions);
 
-        splitPane.setRightComponent(pnlRight);
+        // TAB 2: Quản lý danh sách người dùng
+        JPanel pnlUsers = new JPanel(new BorderLayout(4, 4));
+        modelUsers = new DefaultTableModel(new String[]{"Tên Tài Khoản", "Thư Mục Kho Riêng Biệt"}, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        tblUsers = new JTable(modelUsers);
+        tblUsers.setRowHeight(24);
+        pnlUsers.add(new JScrollPane(tblUsers), BorderLayout.CENTER);
+        rightTabbed.addTab("Danh Sách Tài Khoản", pnlUsers);
+
+        // TAB 3: THAY THẾ WEB DASHBOARD - Quản trị file trực tiếp trên Server
+        JPanel pnlStorageAdmin = new JPanel(new BorderLayout(4, 4));
+        JPanel pnlStorageTop = new JPanel(new BorderLayout(4, 4));
+        txtServerCurrentPath = new JTextField();
+        txtServerCurrentPath.setEditable(false);
+
+        JPanel pnlStorageBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        JButton btnServerNewFolder = new JButton("📁 Tạo Thư Mục");
+        JButton btnServerNewFile   = new JButton("📄 Tạo Tệp Mới");
+        JButton btnServerDelete    = new JButton("🗑 Xóa");
+        JButton btnServerRefresh   = new JButton("🔄 Làm mới");
+        JButton btnServerUp        = new JButton("⬆ Lên cấp");
+
+        pnlStorageBtns.add(btnServerNewFolder);
+        pnlStorageBtns.add(btnServerNewFile);
+        pnlStorageBtns.add(btnServerDelete);
+        pnlStorageBtns.add(btnServerRefresh);
+        pnlStorageBtns.add(btnServerUp);
+
+        pnlStorageTop.add(txtServerCurrentPath, BorderLayout.CENTER);
+        pnlStorageTop.add(pnlStorageBtns, BorderLayout.EAST);
+        pnlStorageAdmin.add(pnlStorageTop, BorderLayout.NORTH);
+
+        modelServerStorage = new DefaultTableModel(new String[]{"Tên tập tin / Thư mục", "Kích thước (Bytes)", "Ngày sửa đổi"}, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        tblServerStorage = new JTable(modelServerStorage);
+        tblServerStorage.setRowHeight(22);
+        pnlStorageAdmin.add(new JScrollPane(tblServerStorage), BorderLayout.CENTER);
+
+        rightTabbed.addTab("Quản Trị Kho Dữ Liệu Server", pnlStorageAdmin);
+
+        splitPane.setRightComponent(rightTabbed);
         add(splitPane, BorderLayout.CENTER);
+
+        // SỰ KIỆN DUYỆT FILE TRÊN SERVER
+        tblServerStorage.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2 && tblServerStorage.getSelectedRow() != -1) {
+                    String name = (String) modelServerStorage.getValueAt(tblServerStorage.getSelectedRow(), 0);
+                    File selected = new File(currentServerDir, name.replace("📁 ", ""));
+                    if (selected.isDirectory()) {
+                        refreshServerStorageView(selected);
+                    }
+                }
+            }
+        });
+
+        btnServerUp.addActionListener(e -> {
+            if (currentServerDir != null && currentServerDir.getParentFile() != null) {
+                refreshServerStorageView(currentServerDir.getParentFile());
+            }
+        });
+
+        btnServerRefresh.addActionListener(e -> refreshServerStorageView(currentServerDir));
+
+        btnServerNewFolder.addActionListener(e -> {
+            String folderName = JOptionPane.showInputDialog(this, "Nhập tên thư mục mới trên Server:");
+            if (folderName != null && !folderName.trim().isEmpty()) {
+                new File(currentServerDir, folderName.trim()).mkdirs();
+                refreshServerStorageView(currentServerDir);
+            }
+        });
+
+        btnServerNewFile.addActionListener(e -> {
+            String fileName = JOptionPane.showInputDialog(this, "Nhập tên tệp tin mới (ví dụ: data.txt):");
+            if (fileName != null && !fileName.trim().isEmpty()) {
+                try {
+                    new File(currentServerDir, fileName.trim()).createNewFile();
+                    refreshServerStorageView(currentServerDir);
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(this, "Lỗi tạo file: " + ex.getMessage());
+                }
+            }
+        });
+
+        btnServerDelete.addActionListener(e -> {
+            int row = tblServerStorage.getSelectedRow();
+            if (row == -1) return;
+            String rawName = (String) modelServerStorage.getValueAt(row, 0);
+            File target = new File(currentServerDir, rawName.replace("📁 ", ""));
+            int cf = JOptionPane.showConfirmDialog(this, "Xóa vĩnh viễn trên Server: " + target.getName() + "?", "Xác nhận xóa", JOptionPane.YES_NO_OPTION);
+            if (cf == JOptionPane.YES_OPTION) {
+                deleteRecursive(target);
+                refreshServerStorageView(currentServerDir);
+            }
+        });
+    }
+
+    private void deleteRecursive(File f) {
+        if (f.isDirectory()) {
+            File[] subs = f.listFiles();
+            if (subs != null) {
+                for (File sub : subs) deleteRecursive(sub);
+            }
+        }
+        f.delete();
+    }
+
+    private void refreshServerStorageView(File dir) {
+        currentServerDir = dir;
+        txtServerCurrentPath.setText(dir.getAbsolutePath());
+        modelServerStorage.setRowCount(0);
+
+        File[] files = dir.listFiles();
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+        if (files != null) {
+            for (File f : files) {
+                String prefix = f.isDirectory() ? "📁 " : "";
+                String size = f.isDirectory() ? "--" : String.valueOf(f.length());
+                String date = sdf.format(new Date(f.lastModified()));
+                modelServerStorage.addRow(new Object[]{prefix + f.getName(), size, date});
+            }
+        }
     }
 
     private void setupEvents() {
@@ -136,30 +271,44 @@ public class FTPServerGUI extends JFrame {
             chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
             if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
                 txtStorageDir.setText(chooser.getSelectedFile().getAbsolutePath());
+                refreshServerStorageView(chooser.getSelectedFile());
             }
         });
 
-        btnOpenWeb.addActionListener(e -> {
-            try {
-                int webPort = Integer.parseInt(txtWebPort.getText().trim());
-                Desktop.getDesktop().browse(new java.net.URI("http://localhost:" + webPort));
-            } catch (Exception ex) {
-                JOptionPane.showMessageDialog(this, "Khong the mo trinh duyet: " + ex.getMessage());
+        btnAddUser.addActionListener(e -> {
+            JTextField regUser = new JTextField();
+            JPasswordField regPass = new JPasswordField();
+            Object[] message = {
+                    "Tên tài khoản mới:", regUser,
+                    "Mật khẩu:", regPass
+            };
+            int option = JOptionPane.showConfirmDialog(this, message, "Tạo Tài Khoản Mới & Cấp Thư Mục Riêng", JOptionPane.OK_CANCEL_OPTION);
+            if (option == JOptionPane.OK_OPTION) {
+                String u = regUser.getText().trim();
+                String p = new String(regPass.getPassword()).trim();
+                if (!u.isEmpty() && !p.isEmpty()) {
+                    if (UserManager.registerUser(u, p)) {
+                        JOptionPane.showMessageDialog(this, "Đã tạo tài khoản và kho lưu trữ riêng cho: " + u);
+                        loadUsersTable();
+                    } else {
+                        JOptionPane.showMessageDialog(this, "Tài khoản đã tồn tại!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                    }
+                }
             }
         });
 
         btnKick.addActionListener(e -> {
             int row = tblSessions.getSelectedRow();
             if (row == -1) {
-                JOptionPane.showMessageDialog(this, "Vui long chon mot nguoi dung de Kick!", "Thong bao", JOptionPane.WARNING_MESSAGE);
+                JOptionPane.showMessageDialog(this, "Vui lòng chọn một người dùng để Kick!", "Thông báo", JOptionPane.WARNING_MESSAGE);
                 return;
             }
             String sessionId = (String) modelSessions.getValueAt(row, 0);
             String username = (String) modelSessions.getValueAt(row, 1);
-            int confirm = JOptionPane.showConfirmDialog(this, "Chac chan muon ngat ket noi tai khoan [" + username + "]?", "Xac nhan Kick", JOptionPane.YES_NO_OPTION);
+            int confirm = JOptionPane.showConfirmDialog(this, "Chắc chắn muốn ngắt kết nối tài khoản [" + username + "]?", "Xác nhận Kick", JOptionPane.YES_NO_OPTION);
             if (confirm == JOptionPane.YES_OPTION) {
                 SessionManager.kickSession(sessionId);
-                log("[ADMIN] Da Kick tai khoan: " + username + " (ID: " + sessionId + ")");
+                log("[ADMIN] Đã Kick tài khoản: " + username + " (ID: " + sessionId + ")");
             }
         });
     }
@@ -181,64 +330,60 @@ public class FTPServerGUI extends JFrame {
         }
     }
 
+    private void loadUsersTable() {
+        modelUsers.setRowCount(0);
+        for (String u : UserManager.getAllUsernames()) {
+            org.vku.auth.User user = UserManager.getUser(u);
+            if (user != null) {
+                modelUsers.addRow(new Object[]{user.getUsername(), user.getRootDirectory()});
+            }
+        }
+    }
+
     private void startServerAction() {
         int ftpPort;
-        int webPort;
         try {
             ftpPort = Integer.parseInt(txtFtpPort.getText().trim());
-            webPort = Integer.parseInt(txtWebPort.getText().trim());
         } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "So cong khong hop le!", "Loi", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Số cổng không hợp lệ!", "Lỗi", JOptionPane.ERROR_MESSAGE);
             return;
         }
 
         String storagePath = txtStorageDir.getText().trim();
         if (storagePath.isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Vui long chon thu muc luu tru!");
+            JOptionPane.showMessageDialog(this, "Vui lòng chọn thư mục lưu trữ!");
             return;
         }
 
-        ServerConfig.updateConfig(ftpPort, webPort, storagePath);
+        ServerConfig.updateConfig(ftpPort, storagePath);
 
         ftpServer = new FTPServer(ftpPort);
         ftpServer.setLogger(this::log);
         ftpServer.start();
-
-        webServer = new WebServer(webPort);
-        new Thread(() -> webServer.start()).start();
-
-        try {
-            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                Desktop.getDesktop().browse(new java.net.URI("http://localhost:" + webPort));
-            }
-        } catch (Exception ignored) {}
 
         isRunning = true;
         btnStart.setEnabled(false);
         btnStop.setEnabled(true);
         cbIpList.setEnabled(false);
         txtFtpPort.setEnabled(false);
-        txtWebPort.setEnabled(false);
         txtStorageDir.setEnabled(false);
         btnChooseDir.setEnabled(false);
 
-        log("[*] He thong may chu san sang tiep nhan ket noi.");
+        log("[*] FTP Server đã sẵn sàng phục vụ các Client qua chuẩn TCP Socket.");
     }
 
     private void stopServerAction() {
         if (ftpServer != null) ftpServer.stop();
-        if (webServer != null) webServer.stop();
 
         isRunning = false;
         btnStart.setEnabled(true);
         btnStop.setEnabled(false);
         cbIpList.setEnabled(true);
         txtFtpPort.setEnabled(true);
-        txtWebPort.setEnabled(true);
         txtStorageDir.setEnabled(true);
         btnChooseDir.setEnabled(true);
 
-        log("[*] Toan bo dich vu Server da dung lai.");
+        log("[*] Máy chủ FTP đã dừng hoạt động.");
     }
 
     public void log(String msg) {
@@ -246,6 +391,8 @@ public class FTPServerGUI extends JFrame {
         SwingUtilities.invokeLater(() -> {
             txtLogs.append("[" + time + "] " + msg + "\n");
             txtLogs.setCaretPosition(txtLogs.getDocument().getLength());
+            // Tự động làm mới bảng storage khi có client upload/download/xóa
+            refreshServerStorageView(currentServerDir);
         });
     }
 
@@ -270,10 +417,6 @@ public class FTPServerGUI extends JFrame {
     }
 
     public static void main(String[] args) {
-        System.setProperty("sun.java2d.uiScale.enabled", "false");
-        System.setProperty("sun.java2d.d3d", "false");
-        System.setProperty("sun.java2d.noddraw", "true");
-
         SwingUtilities.invokeLater(() -> new FTPServerGUI().setVisible(true));
     }
 }

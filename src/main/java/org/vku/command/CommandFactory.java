@@ -17,6 +17,7 @@ public class CommandFactory {
         commands.put("PASS", new PassCommand());
         commands.put("QUIT", new QuitCommand());
         commands.put("BYE", new QuitCommand());
+        commands.put("REGISTER", new org.vku.command.impl.AuthCommands.RegisterCommand());
 
         // Directory Commands
         commands.put("PWD", new PwdCommand());
