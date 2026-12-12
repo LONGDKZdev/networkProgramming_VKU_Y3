@@ -9,12 +9,14 @@ import java.io.File;
 import java.io.OutputStreamWriter;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 public class ListCommand implements FTPCommand {
-    private static final SimpleDateFormat DATE_FORMAT = new SimpleDateFormat("MMM dd HH:mm", Locale.ENGLISH);
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("MMM dd HH:mm", Locale.ENGLISH)
+            .withZone(ZoneId.systemDefault());
 
     @Override
     public void execute(String argument, ClientSession session, BufferedWriter writer) throws Exception {
@@ -44,7 +46,7 @@ public class ListCommand implements FTPCommand {
                 for (File file : files) {
                     String permission = file.isDirectory() ? "drwxr-xr-x" : "-rw-r--r--";
                     long size = file.length();
-                    String date = DATE_FORMAT.format(new Date(file.lastModified()));
+                    String date = DATE_FORMAT.format(Instant.ofEpochMilli(file.lastModified()));
                     String line = String.format("%s 1 owner group %10d %s %s\r\n",
                             permission, size, date, file.getName());
                     dataWriter.write(line);

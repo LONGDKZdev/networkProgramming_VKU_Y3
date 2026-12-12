@@ -11,7 +11,11 @@ public class FileUtils {
         try {
             String rootCanonical = rootDir.getCanonicalPath();
             String targetCanonical = targetFile.getCanonicalPath();
-            return targetCanonical.startsWith(rootCanonical);
+            if (rootCanonical.equals(targetCanonical)) {
+                return true;
+            }
+            String prefix = rootCanonical.endsWith(File.separator) ? rootCanonical : rootCanonical + File.separator;
+            return targetCanonical.startsWith(prefix);
         } catch (IOException e) {
             return false;
         }
@@ -26,6 +30,10 @@ public class FileUtils {
             String currentCanonical = currentDir.getCanonicalPath();
 
             if (rootCanonical.equals(currentCanonical)) {
+                return "/";
+            }
+            String prefix = rootCanonical.endsWith(File.separator) ? rootCanonical : rootCanonical + File.separator;
+            if (!currentCanonical.startsWith(prefix)) {
                 return "/";
             }
             String relative = currentCanonical.substring(rootCanonical.length()).replace('\\', '/');

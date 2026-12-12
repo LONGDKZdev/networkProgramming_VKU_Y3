@@ -2,6 +2,7 @@ package org.vku.data;
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 
@@ -39,7 +40,9 @@ public class DataConnection {
             if (activeHost == null || activePort <= 0) {
                 throw new IOException("Chưa cấu hình địa chỉ Active (PORT).");
             }
-            return new Socket(activeHost, activePort);
+            Socket socket = new Socket();
+            socket.connect(new InetSocketAddress(activeHost, activePort), 10000);
+            return socket;
         }
     }
 

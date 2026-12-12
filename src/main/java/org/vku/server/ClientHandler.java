@@ -72,6 +72,10 @@ public class ClientHandler implements Runnable {
                         SessionManager.updateAction(sessionId, "Xoa: " + argument);
                         logMsg("[DELETE] " + (session.getCurrentUser() != null ? session.getCurrentUser().getUsername() : clientAddr) + " da xoa: " + argument);
                     }
+                    case "MKD", "XMKD" -> {
+                        SessionManager.updateAction(sessionId, "Tao thu muc: " + argument);
+                        logMsg("[MKD] " + (session.getCurrentUser() != null ? session.getCurrentUser().getUsername() : clientAddr) + " tao thu muc: " + argument);
+                    }
                     case "PASS" -> {
                         FTPCommand command = CommandFactory.getCommand(commandName);
                         command.execute(argument, session, writer);
@@ -101,6 +105,9 @@ public class ClientHandler implements Runnable {
         } finally {
             String user = session.getCurrentUser() != null ? session.getCurrentUser().getUsername() : "Chua dang nhap";
             logMsg("[-] Client ROI KHOI: " + clientAddr + " | Tai khoan: " + user);
+            if (session.getDataConnection() != null) {
+                session.getDataConnection().close();
+            }
             SessionManager.removeSession(sessionId);
             closeSocket();
         }

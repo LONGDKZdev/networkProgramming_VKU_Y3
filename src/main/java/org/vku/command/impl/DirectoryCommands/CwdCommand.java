@@ -25,12 +25,13 @@ public class CwdCommand implements FTPCommand {
 
         File rootDir = new File(session.getCurrentUser().getRootDirectory());
         File currentDir = session.getCurrentDirectory();
+        String pathArg = argument.trim();
         File targetDir;
 
-        if (argument.startsWith("/") || argument.startsWith("\\")) {
-            targetDir = new File(rootDir, argument.substring(1));
+        if (pathArg.startsWith("/") || pathArg.startsWith("\\")) {
+            targetDir = new File(rootDir, pathArg.substring(1));
         } else {
-            targetDir = new File(currentDir, argument);
+            targetDir = new File(currentDir, pathArg);
         }
 
         if (targetDir.exists() && targetDir.isDirectory() && FileUtils.isSafePath(rootDir, targetDir)) {

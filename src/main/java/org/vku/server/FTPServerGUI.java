@@ -43,11 +43,23 @@ public class FTPServerGUI extends JFrame {
         initComponents();
         setupEvents();
         setupSessionListener();
+        UserManager.setOnUsersChangedListener(() -> SwingUtilities.invokeLater(() -> {
+            loadUsersTable();
+            refreshServerStorageView(currentServerDir);
+        }));
         loadUsersTable();
         refreshServerStorageView(ServerConfig.getRootDirectory());
         setSize(1220, 720);
         setLocationRelativeTo(null);
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                if (isRunning && ftpServer != null) {
+                    ftpServer.stop();
+                }
+            }
+        });
     }
 
     private void applyTheme() {
@@ -270,7 +282,16 @@ public class FTPServerGUI extends JFrame {
             JFileChooser chooser = new JFileChooser(txtStorageDir.getText().trim());
             chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
             if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-                txtStorageDir.setText(chooser.getSelectedFile().getAbsolutePath());
+                String newPath = chooser.getSelectedFile().getAbsolutePath();
+                txtStorageDir.setText(newPath);
+                int port = ServerConfig.CONTROL_PORT;
+                try {
+                    port = Integer.parseInt(txtFtpPort.getText().trim());
+                } catch (NumberFormatException ignored) {}
+                ServerConfig.updateConfig(port, newPath);
+                UserManager.loadFromTxt();
+                UserManager.saveToTxt();
+                loadUsersTable();
                 refreshServerStorageView(chooser.getSelectedFile());
             }
         });
@@ -391,8 +412,9 @@ public class FTPServerGUI extends JFrame {
         SwingUtilities.invokeLater(() -> {
             txtLogs.append("[" + time + "] " + msg + "\n");
             txtLogs.setCaretPosition(txtLogs.getDocument().getLength());
-            // Tự động làm mới bảng storage khi có client upload/download/xóa
-            refreshServerStorageView(currentServerDir);
+            if (msg.contains("[UPLOAD]") || msg.contains("[DELETE]") || msg.contains("MKD")) {
+                refreshServerStorageView(currentServerDir);
+            }
         });
     }
 

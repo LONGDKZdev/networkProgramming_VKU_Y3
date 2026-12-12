@@ -49,7 +49,8 @@ public class FTPClientCore {
             responseQueue.clear();
 
             log("[*] Dang ket noi toi " + host + ":" + port + "...");
-            controlSocket = new Socket(host, port);
+            controlSocket = new Socket();
+            controlSocket.connect(new java.net.InetSocketAddress(host, port), 5000);
             reader = new BufferedReader(new InputStreamReader(controlSocket.getInputStream(), StandardCharsets.UTF_8));
             writer = new BufferedWriter(new OutputStreamWriter(controlSocket.getOutputStream(), StandardCharsets.UTF_8));
 
@@ -134,10 +135,20 @@ public class FTPClientCore {
     }
 
     public String readResponse() throws IOException {
+        long deadline = System.currentTimeMillis() + 10000L;
         try {
-            String res = responseQueue.poll(10, TimeUnit.SECONDS);
-            return res != null ? res : "";
+            while (System.currentTimeMillis() < deadline) {
+                String res = responseQueue.poll(200, TimeUnit.MILLISECONDS);
+                if (res != null) {
+                    return res;
+                }
+                if (!connected && responseQueue.isEmpty()) {
+                    return "";
+                }
+            }
+            return "";
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return "";
         }
     }
@@ -170,7 +181,11 @@ public class FTPClientCore {
         List<RemoteFileItem> list = new ArrayList<>();
         Socket dataSocket = openPassiveDataSocket();
         sendCommand("LIST");
-        readResponse();
+        String listResp = readResponse();
+        if (!listResp.startsWith("150") && !listResp.startsWith("125")) {
+            dataSocket.close();
+            throw new IOException("LIST bi tu choi: " + listResp);
+        }
 
         try (BufferedReader dataReader = new BufferedReader(new InputStreamReader(dataSocket.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
@@ -201,7 +216,7 @@ public class FTPClientCore {
             Socket dataSocket = openPassiveDataSocket();
             sendCommand("STOR " + remoteFileName);
             String resp = readResponse();
-            if (!resp.startsWith("150")) {
+            if (!resp.startsWith("150") && !resp.startsWith("125")) {
                 dataSocket.close();
                 return false;
             }
@@ -216,8 +231,8 @@ public class FTPClientCore {
                 dataOut.flush();
             }
             dataSocket.close();
-            readResponse();
-            return true;
+            String completeResp = readResponse();
+            return completeResp.startsWith("226");
         } catch (Exception e) {
             log("[!] Loi tai len: " + e.getMessage());
             return false;
@@ -229,7 +244,7 @@ public class FTPClientCore {
             Socket dataSocket = openPassiveDataSocket();
             sendCommand("RETR " + remoteFileName);
             String resp = readResponse();
-            if (!resp.startsWith("150")) {
+            if (!resp.startsWith("150") && !resp.startsWith("125")) {
                 dataSocket.close();
                 return false;
             }
@@ -244,8 +259,8 @@ public class FTPClientCore {
                 fileOut.flush();
             }
             dataSocket.close();
-            readResponse();
-            return true;
+            String completeResp = readResponse();
+            return completeResp.startsWith("226");
         } catch (Exception e) {
             log("[!] Loi tai ve: " + e.getMessage());
             return false;
@@ -259,26 +274,27 @@ public class FTPClientCore {
         if (localFolder == null || !localFolder.isDirectory()) return false;
         String folderName = localFolder.getName();
 
-        // 1. Tạo thư mục tương ứng trên Server
+        // 1. Tạo thư mục tương ứng trên Server (bỏ qua nếu thư mục đã tồn tại)
         makeDirectory(folderName);
 
         // 2. Chuyển vào thư mục vừa tạo
         if (!changeDirectory(folderName)) return false;
 
+        boolean allOk = true;
         File[] files = localFolder.listFiles();
         if (files != null) {
             for (File file : files) {
                 if (file.isDirectory()) {
-                    uploadFolderRecursive(file);
+                    if (!uploadFolderRecursive(file)) allOk = false;
                 } else {
-                    uploadFile(file, file.getName());
+                    if (!uploadFile(file, file.getName())) allOk = false;
                 }
             }
         }
 
         // 3. Lùi lại thư mục cha sau khi hoàn tất nhánh
         changeToParentDirectory();
-        return true;
+        return allOk;
     }
 
     /**
@@ -292,22 +308,24 @@ public class FTPClientCore {
 
         if (!changeDirectory(remoteFolderName)) return false;
 
+        boolean allOk = true;
         try {
             List<RemoteFileItem> remoteItems = listFiles();
             for (RemoteFileItem item : remoteItems) {
                 if (item.isDirectory()) {
-                    downloadFolderRecursive(item.getName(), newLocalFolder);
+                    if (!downloadFolderRecursive(item.getName(), newLocalFolder)) allOk = false;
                 } else {
                     File targetFile = new File(newLocalFolder, item.getName());
-                    downloadFile(item.getName(), targetFile);
+                    if (!downloadFile(item.getName(), targetFile)) allOk = false;
                 }
             }
         } catch (Exception e) {
             log("[!] Loi duyet thu muc tai ve: " + e.getMessage());
+            allOk = false;
         }
 
         changeToParentDirectory();
-        return true;
+        return allOk;
     }
 
     public synchronized boolean changeDirectory(String path) {
@@ -380,29 +398,30 @@ public class FTPClientCore {
     }
 
     public synchronized boolean registerAccount(String host, int port, String user, String pass) {
-        try (Socket sock = new Socket(host, port);
-             BufferedReader tempReader = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
-             BufferedWriter tempWriter = new BufferedWriter(new OutputStreamWriter(sock.getOutputStream(), StandardCharsets.UTF_8))) {
+        try (Socket sock = new Socket()) {
+            sock.connect(new java.net.InetSocketAddress(host, port), 5000);
+            try (BufferedReader tempReader = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
+                 BufferedWriter tempWriter = new BufferedWriter(new OutputStreamWriter(sock.getOutputStream(), StandardCharsets.UTF_8))) {
 
-            // 1. Đọc dòng chào mừng 220 của Server
-            String welcome = tempReader.readLine();
-            if (welcome == null || !welcome.startsWith("220")) {
-                return false;
+                // 1. Đọc dòng chào mừng 220 của Server
+                String welcome = tempReader.readLine();
+                if (welcome == null || !welcome.startsWith("220")) {
+                    return false;
+                }
+
+                // 2. Gửi lệnh REGISTER
+                tempWriter.write("REGISTER " + user + " " + pass + "\r\n");
+                tempWriter.flush();
+
+                // 3. Đọc chính xác phản hồi từ Server
+                String resp = tempReader.readLine();
+                if (resp == null) {
+                    return false;
+                }
+
+                // Chỉ chấp nhận thành công khi server trả về đúng mã 200
+                return resp.startsWith("200");
             }
-
-            // 2. Gửi lệnh REGISTER
-            tempWriter.write("REGISTER " + user + " " + pass + "\r\n");
-            tempWriter.flush();
-
-            // 3. Đọc chính xác phản hồi từ Server
-            String resp = tempReader.readLine();
-            if (resp == null) {
-                return false;
-            }
-
-            // Chỉ chấp nhận thành công khi server trả về đúng mã 200
-            return resp.startsWith("200");
-
         } catch (Exception e) {
             log("[!] Lỗi đăng ký tài khoản từ xa: " + e.getMessage());
             return false;

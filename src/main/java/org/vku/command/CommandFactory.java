@@ -37,6 +37,16 @@ public class CommandFactory {
         commands.put("RETR", new RetrCommand());
         commands.put("STOR", new StorCommand());
         commands.put("DELE", new DeleCommand());
+
+        // Utility Commands (tuong thich FileZilla Client / CLI)
+        commands.put("NOOP", (arg, session, writer) -> {
+            writer.write(org.vku.util.FTPReply.REPL_200_OK);
+            writer.flush();
+        });
+        commands.put("SYST", (arg, session, writer) -> {
+            writer.write("215 UNIX Type: L8\r\n");
+            writer.flush();
+        });
     }
 
     public static FTPCommand getCommand(String commandName) {

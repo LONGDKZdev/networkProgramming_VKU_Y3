@@ -89,6 +89,15 @@ public class FileZillaClientGUI extends JFrame {
             }
         });
 
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                if (ftpCore != null && ftpCore.isConnected()) {
+                    new Thread(ftpCore::disconnect).start();
+                }
+            }
+        });
+
         // Nếu đã kết nối từ trước qua LoginDialog -> Khởi tạo đồng bộ ngay
         if (host != null && port > 0 && user != null && ftpCore.isConnected()) {
             txtHost.setText(host);
@@ -401,7 +410,13 @@ public class FileZillaClientGUI extends JFrame {
             }
 
             String host = txtHost.getText().trim();
-            int port = Integer.parseInt(txtPort.getText().trim());
+            int port;
+            try {
+                port = Integer.parseInt(txtPort.getText().trim());
+            } catch (NumberFormatException ex) {
+                JOptionPane.showMessageDialog(this, "Cổng không hợp lệ!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
 
             new Thread(() -> {
                 boolean ok = ftpCore.registerAccount(host, port, u, p);
@@ -460,6 +475,10 @@ public class FileZillaClientGUI extends JFrame {
     }
 
     private void downloadSelectedRemoteFile() {
+        if (!ftpCore.isConnected()) {
+            JOptionPane.showMessageDialog(this, "Vui lòng kết nối tới FTP Server trước!");
+            return;
+        }
         int row = tblRemote.getSelectedRow();
         if (row == -1) return;
         String rawName = (String) modelRemote.getValueAt(row, 0);
@@ -470,11 +489,15 @@ public class FileZillaClientGUI extends JFrame {
         File targetLocal = new File(currentLocalDir, rawName);
         new Thread(() -> {
             boolean ok = ftpCore.downloadFile(rawName, targetLocal);
-            if (ok) loadLocalDirectory(currentLocalDir);
+            if (ok) SwingUtilities.invokeLater(() -> loadLocalDirectory(currentLocalDir));
         }).start();
     }
 
     private void downloadSelectedRemoteFolder() {
+        if (!ftpCore.isConnected()) {
+            JOptionPane.showMessageDialog(this, "Vui lòng kết nối tới FTP Server trước!");
+            return;
+        }
         int row = tblRemote.getSelectedRow();
         if (row == -1) return;
         String rawName = (String) modelRemote.getValueAt(row, 0);
@@ -485,7 +508,7 @@ public class FileZillaClientGUI extends JFrame {
         String folderName = rawName.replace("📁 ", "");
         new Thread(() -> {
             ftpCore.downloadFolderRecursive(folderName, currentLocalDir);
-            loadLocalDirectory(currentLocalDir);
+            SwingUtilities.invokeLater(() -> loadLocalDirectory(currentLocalDir));
         }).start();
     }
 
@@ -512,6 +535,10 @@ public class FileZillaClientGUI extends JFrame {
     }
 
     private void deleteSelectedRemoteFile() {
+        if (!ftpCore.isConnected()) {
+            JOptionPane.showMessageDialog(this, "Vui lòng kết nối tới FTP Server trước!");
+            return;
+        }
         int row = tblRemote.getSelectedRow();
         if (row == -1) return;
         String rawName = (String) modelRemote.getValueAt(row, 0);
@@ -558,7 +585,13 @@ public class FileZillaClientGUI extends JFrame {
 
     private void connectAction() {
         String host = txtHost.getText().trim();
-        int port = Integer.parseInt(txtPort.getText().trim());
+        int port;
+        try {
+            port = Integer.parseInt(txtPort.getText().trim());
+        } catch (NumberFormatException ex) {
+            JOptionPane.showMessageDialog(this, "Cổng không hợp lệ!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
         Object userObj = cbUser.getSelectedItem();
         String user = userObj != null ? userObj.toString().trim() : "anonymous";
         String pass = new String(txtPass.getPassword());
@@ -579,6 +612,7 @@ public class FileZillaClientGUI extends JFrame {
                     refreshRemote();
                 } else {
                     btnConnect.setEnabled(true);
+                    JOptionPane.showMessageDialog(this, "Không thể kết nối hoặc sai thông tin đăng nhập!", "Lỗi kết nối", JOptionPane.ERROR_MESSAGE);
                 }
             });
         }).start();

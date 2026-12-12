@@ -29,8 +29,24 @@ public class PortCommand implements FTPCommand {
             return;
         }
 
-        String host = parts[0] + "." + parts[1] + "." + parts[2] + "." + parts[3];
-        int port = (Integer.parseInt(parts[4]) << 8) + Integer.parseInt(parts[5]);
+        String host;
+        int port;
+        try {
+            for (int i = 0; i < 6; i++) {
+                int val = Integer.parseInt(parts[i].trim());
+                if (val < 0 || val > 255) {
+                    writer.write(FTPReply.REPL_500_SYNTAX_ERROR);
+                    writer.flush();
+                    return;
+                }
+            }
+            host = parts[0].trim() + "." + parts[1].trim() + "." + parts[2].trim() + "." + parts[3].trim();
+            port = (Integer.parseInt(parts[4].trim()) << 8) + Integer.parseInt(parts[5].trim());
+        } catch (NumberFormatException e) {
+            writer.write(FTPReply.REPL_500_SYNTAX_ERROR);
+            writer.flush();
+            return;
+        }
 
         DataConnection dataConnection = session.getDataConnection();
         if (dataConnection == null) {

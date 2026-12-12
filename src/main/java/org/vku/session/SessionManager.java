@@ -20,6 +20,7 @@ public class SessionManager {
         private final String loginTime;
         private String currentAction = "Đang xác thực...";
         private boolean isOnline = true;
+        private volatile boolean isKicking = false;
 
         public SessionInfo(String sessionId, Socket socket) {
             this.sessionId = sessionId;
@@ -38,10 +39,21 @@ public class SessionManager {
         public boolean isOnline() { return isOnline; }
         public void setOnline(boolean online) { isOnline = online; }
 
+        public void forceClose() {
+            try {
+                if (socket != null && !socket.isClosed()) {
+                    socket.close();
+                }
+            } catch (IOException ignored) {}
+            this.isOnline = false;
+        }
+
         /**
          * Gửi cảnh báo 421 tới Client, đếm ngược 5 giây trên Server rồi ngắt hẳn Socket
          */
         public void kickWithWarning() {
+            if (isKicking) return;
+            isKicking = true;
             this.currentAction = "Bị Kick (Chờ ngắt 5s...)";
             notifyChange();
 
@@ -57,12 +69,7 @@ public class SessionManager {
                     Thread.sleep(5000);
                 } catch (Exception ignored) {
                 } finally {
-                    try {
-                        if (socket != null && !socket.isClosed()) {
-                            socket.close();
-                        }
-                    } catch (IOException ignored) {}
-                    this.isOnline = false;
+                    forceClose();
                     this.currentAction = "Đã bị ngắt";
                     removeSession(sessionId);
                     notifyChange();
@@ -122,5 +129,13 @@ public class SessionManager {
         if (info != null) {
             info.kickWithWarning();
         }
+    }
+
+    public static void closeAllSessions() {
+        for (SessionInfo info : new ArrayList<>(activeSessions.values())) {
+            info.forceClose();
+        }
+        activeSessions.clear();
+        notifyChange();
     }
 }

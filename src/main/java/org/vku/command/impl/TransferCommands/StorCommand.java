@@ -27,7 +27,7 @@ public class StorCommand implements FTPCommand {
         File currentDir = session.getCurrentDirectory();
         File targetFile = new File(currentDir, argument.trim());
 
-        if (!FileUtils.isSafePath(rootDir, targetFile)) {
+        if (!FileUtils.isSafePath(rootDir, targetFile) || targetFile.isDirectory()) {
             writer.write(FTPReply.REPL_550_FILE_NOT_FOUND);
             writer.flush();
             return;

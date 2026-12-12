@@ -1,6 +1,7 @@
 package org.vku.server;
 
 import org.vku.config.ServerConfig;
+import org.vku.session.SessionManager;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -59,6 +60,7 @@ public class FTPServer implements Runnable {
     public synchronized void stop() {
         isRunning = false;
         try {
+            SessionManager.closeAllSessions();
             if (serverSocket != null && !serverSocket.isClosed()) {
                 serverSocket.close();
             }

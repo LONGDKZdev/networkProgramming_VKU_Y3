@@ -6,6 +6,7 @@ import org.vku.session.ClientSession;
 import org.vku.util.FTPReply;
 
 import java.io.BufferedWriter;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 
 public class PasvCommand implements FTPCommand {
@@ -24,6 +25,9 @@ public class PasvCommand implements FTPCommand {
         }
 
         InetAddress inetAddress = session.getControlSocket().getLocalAddress();
+        if (inetAddress == null || inetAddress.isAnyLocalAddress() || !(inetAddress instanceof Inet4Address)) {
+            inetAddress = InetAddress.getByAddress(new byte[]{127, 0, 0, 1});
+        }
         int port = dataConnection.openPassivePort(inetAddress);
 
         byte[] ipBytes = inetAddress.getAddress();
