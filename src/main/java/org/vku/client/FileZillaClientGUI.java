@@ -44,6 +44,9 @@ public class FileZillaClientGUI extends JFrame {
     private JTable tblRemote;
     private DefaultTableModel modelRemote;
 
+    // Thanh trạng thái (Status Bar)
+    private JLabel lblStatus;
+
     private final String[][] THEMES = {
             {"Aluminium", "com.jtattoo.plaf.aluminium.AluminiumLookAndFeel"},
             {"McWin", "com.jtattoo.plaf.mcwin.McWinLookAndFeel"},
@@ -105,6 +108,7 @@ public class FileZillaClientGUI extends JFrame {
             cbUser.setSelectedItem(user);
             btnConnect.setEnabled(false);
             btnDisconnect.setEnabled(true);
+            setStatus("Đã kết nối tới " + host + ":" + port + " | Tài khoản: " + user);
 
             if (!"anonymous".equalsIgnoreCase(user)) {
                 File userLocalFolder = new File("./ftp_storage_client/users/" + user.toLowerCase());
@@ -283,6 +287,14 @@ public class FileZillaClientGUI extends JFrame {
         mainSplit.setBottomComponent(dualPane);
         add(mainSplit, BorderLayout.CENTER);
 
+        lblStatus = new JLabel(" Trạng thái: Chưa kết nối");
+        lblStatus.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        lblStatus.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(203, 213, 225)),
+                BorderFactory.createEmptyBorder(4, 8, 4, 8)
+        ));
+        add(lblStatus, BorderLayout.SOUTH);
+
         ftpCore.setLogger(msg -> SwingUtilities.invokeLater(() -> {
             logArea.append(msg + "\n");
             logArea.setCaretPosition(logArea.getDocument().getLength());
@@ -329,6 +341,7 @@ public class FileZillaClientGUI extends JFrame {
             btnDisconnect.setEnabled(false);
             modelRemote.setRowCount(0);
             txtRemotePath.setText("/");
+            setStatus("Đã ngắt kết nối");
         }));
 
         char defaultEcho = txtPass.getEchoChar();
@@ -455,10 +468,16 @@ public class FileZillaClientGUI extends JFrame {
             return;
         }
         File fileToUpload = new File(currentLocalDir, rawName);
+        setStatus("Đang tải lên tệp: " + fileToUpload.getName() + "...");
         new Thread(() -> {
             boolean ok = ftpCore.uploadFile(fileToUpload, fileToUpload.getName());
-            if (ok) refreshRemote();
-            else SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Tải lên tệp [" + fileToUpload.getName() + "] thất bại! Kiểm tra Console Log.", "Lỗi", JOptionPane.ERROR_MESSAGE));
+            if (ok) {
+                refreshRemote();
+                setStatus("Đã tải lên xong: " + fileToUpload.getName());
+            } else {
+                setStatus("Tải lên thất bại: " + fileToUpload.getName());
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Tải lên tệp [" + fileToUpload.getName() + "] thất bại! Kiểm tra Console Log.", "Lỗi", JOptionPane.ERROR_MESSAGE));
+            }
         }).start();
     }
 
@@ -479,10 +498,15 @@ public class FileZillaClientGUI extends JFrame {
             return;
         }
 
+        setStatus("Đang tải lên thư mục: " + folderToUpload.getName() + "...");
         new Thread(() -> {
             boolean ok = ftpCore.uploadFolderRecursive(folderToUpload);
             refreshRemote();
-            if (!ok) SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Một số tệp trong thư mục tải lên chưa hoàn tất! Kiểm tra Console Log.", "Cảnh báo", JOptionPane.WARNING_MESSAGE));
+            if (ok) setStatus("Đã tải lên xong thư mục: " + folderToUpload.getName());
+            else {
+                setStatus("Tải lên thư mục có lỗi: " + folderToUpload.getName());
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Một số tệp trong thư mục tải lên chưa hoàn tất! Kiểm tra Console Log.", "Cảnh báo", JOptionPane.WARNING_MESSAGE));
+            }
         }).start();
     }
 
@@ -502,10 +526,16 @@ public class FileZillaClientGUI extends JFrame {
             return;
         }
         File targetLocal = new File(currentLocalDir, rawName);
+        setStatus("Đang tải về tệp: " + rawName + "...");
         new Thread(() -> {
             boolean ok = ftpCore.downloadFile(rawName, targetLocal);
-            if (ok) SwingUtilities.invokeLater(() -> loadLocalDirectory(currentLocalDir));
-            else SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Tải về tệp [" + rawName + "] thất bại! Kiểm tra Console Log.", "Lỗi", JOptionPane.ERROR_MESSAGE));
+            if (ok) {
+                SwingUtilities.invokeLater(() -> loadLocalDirectory(currentLocalDir));
+                setStatus("Đã tải về xong: " + rawName);
+            } else {
+                setStatus("Tải về thất bại: " + rawName);
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Tải về tệp [" + rawName + "] thất bại! Kiểm tra Console Log.", "Lỗi", JOptionPane.ERROR_MESSAGE));
+            }
         }).start();
     }
 
@@ -525,10 +555,15 @@ public class FileZillaClientGUI extends JFrame {
             return;
         }
         String folderName = rawName.replace("📁 ", "");
+        setStatus("Đang tải về thư mục: " + folderName + "...");
         new Thread(() -> {
             boolean ok = ftpCore.downloadFolderRecursive(folderName, currentLocalDir);
             SwingUtilities.invokeLater(() -> loadLocalDirectory(currentLocalDir));
-            if (!ok) SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Một số tệp trong thư mục tải về chưa hoàn tất! Kiểm tra Console Log.", "Cảnh báo", JOptionPane.WARNING_MESSAGE));
+            if (ok) setStatus("Đã tải về xong thư mục: " + folderName);
+            else {
+                setStatus("Tải về thư mục có lỗi: " + folderName);
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Một số tệp trong thư mục tải về chưa hoàn tất! Kiểm tra Console Log.", "Cảnh báo", JOptionPane.WARNING_MESSAGE));
+            }
         }).start();
     }
 
@@ -622,6 +657,7 @@ public class FileZillaClientGUI extends JFrame {
             SwingUtilities.invokeLater(() -> {
                 if (success) {
                     btnDisconnect.setEnabled(true);
+                    setStatus("Đã kết nối tới " + host + ":" + port + " | Tài khoản: " + user);
 
                     if (!"anonymous".equalsIgnoreCase(user)) {
                         File userLocalFolder = new File("./ftp_storage_client/users/" + user.toLowerCase());
@@ -660,6 +696,10 @@ public class FileZillaClientGUI extends JFrame {
         File[] files = dir.listFiles();
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm");
         if (files != null) {
+            java.util.Arrays.sort(files, (a, b) -> {
+                if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
+                return a.getName().compareToIgnoreCase(b.getName());
+            });
             for (File f : files) {
                 String prefix = f.isDirectory() ? "📁 " : "";
                 String size = f.isDirectory() ? "--" : String.valueOf(f.length());
@@ -669,10 +709,20 @@ public class FileZillaClientGUI extends JFrame {
         }
     }
 
+    private void setStatus(String text) {
+        if (lblStatus != null) {
+            SwingUtilities.invokeLater(() -> lblStatus.setText(" Trạng thái: " + text));
+        }
+    }
+
     private void refreshRemote() {
         try {
             String currentPath = ftpCore.printWorkingDirectory();
             List<RemoteFileItem> remoteFiles = ftpCore.listFiles();
+            remoteFiles.sort((a, b) -> {
+                if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
+                return a.getName().compareToIgnoreCase(b.getName());
+            });
 
             SwingUtilities.invokeLater(() -> {
                 txtRemotePath.setText(currentPath);

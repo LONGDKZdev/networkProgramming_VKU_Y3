@@ -6,8 +6,10 @@ import org.vku.session.SessionManager;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 public class FTPServer implements Runnable {
@@ -15,6 +17,8 @@ public class FTPServer implements Runnable {
     private ServerSocket serverSocket;
     private final ExecutorService threadPool;
     private volatile boolean isRunning = false;
+    private volatile String startError = null;
+    private CountDownLatch bindLatch;
     private Consumer<String> logger;
 
     public FTPServer(int port) {
@@ -32,7 +36,23 @@ public class FTPServer implements Runnable {
     }
 
     public void start() {
+        bindLatch = new CountDownLatch(1);
+        startError = null;
         new Thread(this, "FTPServer-Thread").start();
+    }
+
+    public boolean startAndWait() {
+        start();
+        try {
+            bindLatch.await(3, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return isRunning && startError == null;
+    }
+
+    public String getStartError() {
+        return startError;
     }
 
     @Override
@@ -41,6 +61,7 @@ public class FTPServer implements Runnable {
             serverSocket = new ServerSocket(port);
             serverSocket.setReuseAddress(true);
             isRunning = true;
+            if (bindLatch != null) bindLatch.countDown();
             log("[*] FTP Server da khoi dong tren cong: " + port);
 
             while (isRunning && !serverSocket.isClosed()) {
@@ -53,6 +74,9 @@ public class FTPServer implements Runnable {
                 }
             }
         } catch (IOException e) {
+            startError = e.getMessage();
+            isRunning = false;
+            if (bindLatch != null) bindLatch.countDown();
             log("[X] Khong the mo cong FTP " + port + ": " + e.getMessage());
         }
     }

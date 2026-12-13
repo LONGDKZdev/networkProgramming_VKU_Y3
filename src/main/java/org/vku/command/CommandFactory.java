@@ -47,6 +47,14 @@ public class CommandFactory {
             writer.write("215 UNIX Type: L8\r\n");
             writer.flush();
         });
+        commands.put("FEAT", (arg, session, writer) -> {
+            writer.write("211-Features:\r\n UTF8\r\n211 End\r\n");
+            writer.flush();
+        });
+        commands.put("OPTS", (arg, session, writer) -> {
+            writer.write(org.vku.util.FTPReply.REPL_200_OK);
+            writer.flush();
+        });
     }
 
     public static FTPCommand getCommand(String commandName) {

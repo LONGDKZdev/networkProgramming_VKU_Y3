@@ -266,6 +266,10 @@ public class FTPServerGUI extends JFrame {
         File[] files = dir.listFiles();
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm");
         if (files != null) {
+            java.util.Arrays.sort(files, (a, b) -> {
+                if (a.isDirectory() != b.isDirectory()) return a.isDirectory() ? -1 : 1;
+                return a.getName().compareToIgnoreCase(b.getName());
+            });
             for (File f : files) {
                 String prefix = f.isDirectory() ? "📁 " : "";
                 String size = f.isDirectory() ? "--" : String.valueOf(f.length());
@@ -381,7 +385,14 @@ public class FTPServerGUI extends JFrame {
 
         ftpServer = new FTPServer(ftpPort);
         ftpServer.setLogger(this::log);
-        ftpServer.start();
+        if (!ftpServer.startAndWait()) {
+            JOptionPane.showMessageDialog(this,
+                    "Không thể khởi động FTP Server trên cổng " + ftpPort + "!\nChi tiết: "
+                            + (ftpServer.getStartError() != null ? ftpServer.getStartError() : "Cổng đang được sử dụng."),
+                    "Lỗi khởi động Server", JOptionPane.ERROR_MESSAGE);
+            ftpServer = null;
+            return;
+        }
 
         isRunning = true;
         btnStart.setEnabled(false);
