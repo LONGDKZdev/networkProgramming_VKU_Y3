@@ -17,6 +17,7 @@ public class FTPClientCore {
     private String host;
     private int port;
     private volatile boolean connected = false;
+    private volatile String lastError = "";
     private Consumer<String> logger;
     private Runnable onKickedCallback;
     private Runnable onDisconnectedCallback;
@@ -42,8 +43,13 @@ public class FTPClientCore {
         }
     }
 
+    public String getLastError() {
+        return lastError;
+    }
+
     public synchronized boolean connect(String host, int port, String user, String pass) {
         try {
+            this.lastError = "";
             this.host = host;
             this.port = port;
             responseQueue.clear();
@@ -59,6 +65,7 @@ public class FTPClientCore {
 
             String welcome = readResponse();
             if (!welcome.startsWith("220")) {
+                this.lastError = "Server không phản hồi mã chào 220 (kiểm tra đúng cổng FTP).";
                 disconnect();
                 return false;
             }
@@ -69,11 +76,13 @@ public class FTPClientCore {
                 sendPasswordCommand(pass);
                 String passResp = readResponse();
                 if (!passResp.startsWith("230")) {
+                    this.lastError = "Sai tên tài khoản hoặc mật khẩu (530).";
                     log("[!] Mat khau khong dung hoac tu choi truy cap.");
                     disconnect();
                     return false;
                 }
             } else if (!userResp.startsWith("230")) {
+                this.lastError = "Xác thực tài khoản thất bại: " + userResp;
                 disconnect();
                 return false;
             }
@@ -84,6 +93,7 @@ public class FTPClientCore {
             log("[*] Dang nhap thanh cong. San sang truyen nhan tep.");
             return true;
         } catch (Exception e) {
+            this.lastError = "Không kết nối được tới " + host + ":" + port + " (" + e.getMessage() + "). Kiểm tra Server đã bật, đúng IP LAN và mở Firewall chưa.";
             log("[!] Loi ket noi: " + e.getMessage());
             disconnect();
             return false;
@@ -174,6 +184,7 @@ public class FTPClientCore {
 
         Socket dataSocket = new Socket();
         dataSocket.connect(new java.net.InetSocketAddress(dataHost, dataPort), 10000);
+        dataSocket.setSoTimeout(30000);
         return dataSocket;
     }
 
@@ -398,6 +409,7 @@ public class FTPClientCore {
     }
 
     public synchronized boolean registerAccount(String host, int port, String user, String pass) {
+        this.lastError = "";
         try (Socket sock = new Socket()) {
             sock.connect(new java.net.InetSocketAddress(host, port), 5000);
             try (BufferedReader tempReader = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
@@ -406,6 +418,7 @@ public class FTPClientCore {
                 // 1. Đọc dòng chào mừng 220 của Server
                 String welcome = tempReader.readLine();
                 if (welcome == null || !welcome.startsWith("220")) {
+                    this.lastError = "Server không phản hồi mã 220.";
                     return false;
                 }
 
@@ -416,13 +429,19 @@ public class FTPClientCore {
                 // 3. Đọc chính xác phản hồi từ Server
                 String resp = tempReader.readLine();
                 if (resp == null) {
+                    this.lastError = "Mất kết nối khi chờ phản hồi đăng ký.";
                     return false;
                 }
 
                 // Chỉ chấp nhận thành công khi server trả về đúng mã 200
-                return resp.startsWith("200");
+                if (!resp.startsWith("200")) {
+                    this.lastError = "Tài khoản [" + user + "] đã tồn tại hoặc tên không hợp lệ.";
+                    return false;
+                }
+                return true;
             }
         } catch (Exception e) {
+            this.lastError = "Không kết nối được tới " + host + ":" + port + " (" + e.getMessage() + ").";
             log("[!] Lỗi đăng ký tài khoản từ xa: " + e.getMessage());
             return false;
         }

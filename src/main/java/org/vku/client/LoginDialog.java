@@ -121,7 +121,8 @@ public class LoginDialog extends JFrame {
                     } else {
                         btnLogin.setEnabled(true);
                         btnLogin.setText("Đăng nhập");
-                        JOptionPane.showMessageDialog(this, "Không thể kết nối hoặc sai mật khẩu!", "Lỗi xác thực", JOptionPane.ERROR_MESSAGE);
+                        String err = core.getLastError().isEmpty() ? "Không thể kết nối hoặc sai mật khẩu!" : core.getLastError();
+                        JOptionPane.showMessageDialog(this, err, "Lỗi xác thực / Kết nối", JOptionPane.ERROR_MESSAGE);
                     }
                 });
             }).start();
@@ -144,6 +145,10 @@ public class LoginDialog extends JFrame {
                 JOptionPane.showMessageDialog(this, "Vui lòng nhập tài khoản và mật khẩu cần đăng ký!", "Thông báo", JOptionPane.WARNING_MESSAGE);
                 return;
             }
+            if (user.contains("|") || user.contains("/") || user.contains("\\") || user.contains("..") || user.matches(".*\\s+.*")) {
+                JOptionPane.showMessageDialog(this, "Tên tài khoản không được chứa khoảng trắng hoặc ký tự đặc biệt (/, \\, |, ..)!", "Lỗi định dạng", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
 
             btnRegister.setEnabled(false);
 
@@ -157,7 +162,8 @@ public class LoginDialog extends JFrame {
                         txtUser.setText(user);
                         txtPass.setText(pass);
                     } else {
-                        JOptionPane.showMessageDialog(this, "Đăng ký thất bại! Tài khoản [" + user + "] đã tồn tại trên Server hoặc không thể kết nối.", "Lỗi đăng ký", JOptionPane.ERROR_MESSAGE);
+                        String err = core.getLastError().isEmpty() ? ("Đăng ký thất bại! Tài khoản [" + user + "] đã tồn tại trên Server hoặc không thể kết nối.") : core.getLastError();
+                        JOptionPane.showMessageDialog(this, err, "Lỗi đăng ký", JOptionPane.ERROR_MESSAGE);
                         // Không gán tài khoản vào form nếu đăng ký thất bại
                         txtPass.setText("");
                         txtPass.requestFocus();

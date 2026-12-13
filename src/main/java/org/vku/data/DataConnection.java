@@ -7,15 +7,25 @@ import java.net.ServerSocket;
 import java.net.Socket;
 
 public class DataConnection {
+    private static final int PASV_PORT_MIN = 50000;
+    private static final int PASV_PORT_MAX = 50100;
+
     private ServerSocket passiveServerSocket;
     private String activeHost;
     private int activePort;
     private boolean isPassive = false;
 
-    // Chế độ Passive: Lắng nghe trên mọi card mạng (0.0.0.0) để không bị chặn
+    // Chế độ Passive: Lắng nghe trên mọi card mạng (0.0.0.0) trong dải cổng 50000-50100 (fallback cổng động nếu bận)
     public int openPassivePort(InetAddress localAddress) throws IOException {
         close();
-        passiveServerSocket = new ServerSocket(0, 50, null); // null = 0.0.0.0 (chấp nhận mọi kết nối)
+        for (int port = PASV_PORT_MIN; port <= PASV_PORT_MAX; port++) {
+            try {
+                passiveServerSocket = new ServerSocket(port, 50, null);
+                isPassive = true;
+                return passiveServerSocket.getLocalPort();
+            } catch (IOException ignored) {}
+        }
+        passiveServerSocket = new ServerSocket(0, 50, null); // fallback cổng động nếu dải trên bận hết
         isPassive = true;
         return passiveServerSocket.getLocalPort();
     }
@@ -34,6 +44,7 @@ public class DataConnection {
             }
             passiveServerSocket.setSoTimeout(15000); // Tăng thời gian chờ lên 15 giây
             Socket socket = passiveServerSocket.accept();
+            socket.setSoTimeout(30000);
             passiveServerSocket.close();
             return socket;
         } else {
@@ -42,6 +53,7 @@ public class DataConnection {
             }
             Socket socket = new Socket();
             socket.connect(new InetSocketAddress(activeHost, activePort), 10000);
+            socket.setSoTimeout(30000);
             return socket;
         }
     }

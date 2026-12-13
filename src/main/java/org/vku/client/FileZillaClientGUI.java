@@ -408,6 +408,10 @@ public class FileZillaClientGUI extends JFrame {
                 JOptionPane.showMessageDialog(this, "Tên tài khoản và mật khẩu không được để trống!");
                 return;
             }
+            if (u.contains("|") || u.contains("/") || u.contains("\\") || u.contains("..") || u.matches(".*\\s+.*")) {
+                JOptionPane.showMessageDialog(this, "Tên tài khoản không được chứa khoảng trắng hoặc ký tự đặc biệt (/, \\, |, ..)!", "Lỗi", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
 
             String host = txtHost.getText().trim();
             int port;
@@ -441,7 +445,10 @@ public class FileZillaClientGUI extends JFrame {
             return;
         }
         int row = tblLocal.getSelectedRow();
-        if (row == -1) return;
+        if (row == -1) {
+            JOptionPane.showMessageDialog(this, "Vui lòng chọn một tệp ở bảng bên trái (Local Drive) để tải lên!", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         String rawName = (String) modelLocal.getValueAt(row, 0);
         if (rawName.startsWith("📁 ")) {
             uploadSelectedLocalFolder();
@@ -451,6 +458,7 @@ public class FileZillaClientGUI extends JFrame {
         new Thread(() -> {
             boolean ok = ftpCore.uploadFile(fileToUpload, fileToUpload.getName());
             if (ok) refreshRemote();
+            else SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Tải lên tệp [" + fileToUpload.getName() + "] thất bại! Kiểm tra Console Log.", "Lỗi", JOptionPane.ERROR_MESSAGE));
         }).start();
     }
 
@@ -460,7 +468,10 @@ public class FileZillaClientGUI extends JFrame {
             return;
         }
         int row = tblLocal.getSelectedRow();
-        if (row == -1) return;
+        if (row == -1) {
+            JOptionPane.showMessageDialog(this, "Vui lòng chọn một thư mục ở bảng bên trái (Local Drive) để tải lên!", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         String rawName = (String) modelLocal.getValueAt(row, 0);
         File folderToUpload = new File(currentLocalDir, rawName.replace("📁 ", ""));
         if (!folderToUpload.isDirectory()) {
@@ -469,8 +480,9 @@ public class FileZillaClientGUI extends JFrame {
         }
 
         new Thread(() -> {
-            ftpCore.uploadFolderRecursive(folderToUpload);
+            boolean ok = ftpCore.uploadFolderRecursive(folderToUpload);
             refreshRemote();
+            if (!ok) SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Một số tệp trong thư mục tải lên chưa hoàn tất! Kiểm tra Console Log.", "Cảnh báo", JOptionPane.WARNING_MESSAGE));
         }).start();
     }
 
@@ -480,7 +492,10 @@ public class FileZillaClientGUI extends JFrame {
             return;
         }
         int row = tblRemote.getSelectedRow();
-        if (row == -1) return;
+        if (row == -1) {
+            JOptionPane.showMessageDialog(this, "Vui lòng chọn một tệp ở bảng bên phải (Cloud Storage) để tải về!", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         String rawName = (String) modelRemote.getValueAt(row, 0);
         if (rawName.startsWith("📁 ")) {
             downloadSelectedRemoteFolder();
@@ -490,6 +505,7 @@ public class FileZillaClientGUI extends JFrame {
         new Thread(() -> {
             boolean ok = ftpCore.downloadFile(rawName, targetLocal);
             if (ok) SwingUtilities.invokeLater(() -> loadLocalDirectory(currentLocalDir));
+            else SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Tải về tệp [" + rawName + "] thất bại! Kiểm tra Console Log.", "Lỗi", JOptionPane.ERROR_MESSAGE));
         }).start();
     }
 
@@ -499,7 +515,10 @@ public class FileZillaClientGUI extends JFrame {
             return;
         }
         int row = tblRemote.getSelectedRow();
-        if (row == -1) return;
+        if (row == -1) {
+            JOptionPane.showMessageDialog(this, "Vui lòng chọn một thư mục ở bảng bên phải (Cloud Storage) để tải về!", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         String rawName = (String) modelRemote.getValueAt(row, 0);
         if (!rawName.startsWith("📁 ")) {
             downloadSelectedRemoteFile();
@@ -507,8 +526,9 @@ public class FileZillaClientGUI extends JFrame {
         }
         String folderName = rawName.replace("📁 ", "");
         new Thread(() -> {
-            ftpCore.downloadFolderRecursive(folderName, currentLocalDir);
+            boolean ok = ftpCore.downloadFolderRecursive(folderName, currentLocalDir);
             SwingUtilities.invokeLater(() -> loadLocalDirectory(currentLocalDir));
+            if (!ok) SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Một số tệp trong thư mục tải về chưa hoàn tất! Kiểm tra Console Log.", "Cảnh báo", JOptionPane.WARNING_MESSAGE));
         }).start();
     }
 
@@ -612,7 +632,8 @@ public class FileZillaClientGUI extends JFrame {
                     refreshRemote();
                 } else {
                     btnConnect.setEnabled(true);
-                    JOptionPane.showMessageDialog(this, "Không thể kết nối hoặc sai thông tin đăng nhập!", "Lỗi kết nối", JOptionPane.ERROR_MESSAGE);
+                    String err = ftpCore.getLastError().isEmpty() ? "Không thể kết nối hoặc sai thông tin đăng nhập!" : ftpCore.getLastError();
+                    JOptionPane.showMessageDialog(this, err, "Lỗi kết nối", JOptionPane.ERROR_MESSAGE);
                 }
             });
         }).start();
@@ -631,6 +652,7 @@ public class FileZillaClientGUI extends JFrame {
     }
 
     private void loadLocalDirectory(File dir) {
+        if (dir == null || !dir.exists() || !dir.isDirectory()) return;
         currentLocalDir = dir;
         txtLocalPath.setText(dir.getAbsolutePath());
         modelLocal.setRowCount(0);

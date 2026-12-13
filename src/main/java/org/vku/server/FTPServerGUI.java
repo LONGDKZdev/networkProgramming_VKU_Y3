@@ -258,6 +258,7 @@ public class FTPServerGUI extends JFrame {
     }
 
     private void refreshServerStorageView(File dir) {
+        if (dir == null || !dir.exists() || !dir.isDirectory()) return;
         currentServerDir = dir;
         txtServerCurrentPath.setText(dir.getAbsolutePath());
         modelServerStorage.setRowCount(0);
@@ -390,7 +391,10 @@ public class FTPServerGUI extends JFrame {
         txtStorageDir.setEnabled(false);
         btnChooseDir.setEnabled(false);
 
+        String selectedIpItem = cbIpList.getSelectedItem() != null ? cbIpList.getSelectedItem().toString() : "127.0.0.1";
+        String displayIp = selectedIpItem.split("\\s+")[0];
         log("[*] FTP Server đã sẵn sàng phục vụ các Client qua chuẩn TCP Socket.");
+        log("[*] Máy khác cùng mạng LAN kết nối tới Host: " + displayIp + " | Port: " + ftpPort + " (PASV ports: 50000-50100)");
     }
 
     private void stopServerAction() {
@@ -419,23 +423,31 @@ public class FTPServerGUI extends JFrame {
     }
 
     private List<String> getAllLocalIPv4() {
-        List<String> list = new ArrayList<>();
+        List<String> preferred = new ArrayList<>();
+        List<String> others = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces.hasMoreElements()) {
                 NetworkInterface iface = interfaces.nextElement();
                 if (iface.isLoopback() || !iface.isUp()) continue;
+                String dname = iface.getDisplayName() != null ? iface.getDisplayName().toLowerCase() : "";
+                boolean isVirtual = dname.contains("vmware") || dname.contains("virtualbox")
+                        || dname.contains("hyper-v") || dname.contains("vethernet")
+                        || dname.contains("wsl") || dname.contains("loopback");
                 Enumeration<InetAddress> addresses = iface.getInetAddresses();
                 while (addresses.hasMoreElements()) {
                     InetAddress addr = addresses.nextElement();
                     if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
-                        list.add(addr.getHostAddress() + " (" + iface.getDisplayName() + ")");
+                        String entry = addr.getHostAddress() + " (" + iface.getDisplayName() + ")";
+                        if (!isVirtual) preferred.add(entry);
+                        else others.add(entry);
                     }
                 }
             }
         } catch (SocketException ignored) {}
-        if (list.isEmpty()) list.add("127.0.0.1 (Localhost)");
-        return list;
+        preferred.addAll(others);
+        if (preferred.isEmpty()) preferred.add("127.0.0.1 (Localhost)");
+        return preferred;
     }
 
     public static void main(String[] args) {

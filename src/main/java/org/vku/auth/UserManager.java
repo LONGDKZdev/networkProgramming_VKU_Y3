@@ -37,7 +37,19 @@ public class UserManager {
         createDefaultUser("long", "123456");
         createDefaultUser("loc", "123456");
         createDefaultUser("user1", "123456");
+        seedSampleFileIfEmpty(publicDir, "welcome_ftp.txt",
+                "Chao mung den voi VKU FTP Server (RFC 959)!\r\nDay la tep mau duoc tao tu dong trong kho public.\r\n");
         saveToTxt();
+    }
+
+    private static void seedSampleFileIfEmpty(File dir, String fileName, String content) {
+        File[] existing = dir.listFiles();
+        if (existing == null || existing.length == 0) {
+            File sample = new File(dir, fileName);
+            try (BufferedWriter bw = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(sample), StandardCharsets.UTF_8))) {
+                bw.write(content);
+            } catch (IOException ignored) {}
+        }
     }
 
     private static void createDefaultUser(String username, String password) {
