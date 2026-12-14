@@ -42,11 +42,14 @@ public class DataConnection {
             if (passiveServerSocket == null || passiveServerSocket.isClosed()) {
                 throw new IOException("Passive ServerSocket chưa được khởi tạo hoặc đã đóng.");
             }
-            passiveServerSocket.setSoTimeout(15000); // Tăng thời gian chờ lên 15 giây
-            Socket socket = passiveServerSocket.accept();
-            socket.setSoTimeout(30000);
-            passiveServerSocket.close();
-            return socket;
+            try {
+                passiveServerSocket.setSoTimeout(15000); // Tăng thời gian chờ lên 15 giây
+                Socket socket = passiveServerSocket.accept();
+                socket.setSoTimeout(30000);
+                return socket;
+            } finally {
+                close();
+            }
         } else {
             if (activeHost == null || activePort <= 0) {
                 throw new IOException("Chưa cấu hình địa chỉ Active (PORT).");

@@ -236,7 +236,10 @@ public class FTPServerGUI extends JFrame {
 
         btnServerDelete.addActionListener(e -> {
             int row = tblServerStorage.getSelectedRow();
-            if (row == -1) return;
+            if (row == -1) {
+                JOptionPane.showMessageDialog(this, "Vui lòng chọn tệp hoặc thư mục cần xóa!", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
             String rawName = (String) modelServerStorage.getValueAt(row, 0);
             File target = new File(currentServerDir, rawName.replace("📁 ", ""));
             int cf = JOptionPane.showConfirmDialog(this, "Xóa vĩnh viễn trên Server: " + target.getName() + "?", "Xác nhận xóa", JOptionPane.YES_NO_OPTION);
@@ -312,13 +315,19 @@ public class FTPServerGUI extends JFrame {
             if (option == JOptionPane.OK_OPTION) {
                 String u = regUser.getText().trim();
                 String p = new String(regPass.getPassword()).trim();
-                if (!u.isEmpty() && !p.isEmpty()) {
-                    if (UserManager.registerUser(u, p)) {
-                        JOptionPane.showMessageDialog(this, "Đã tạo tài khoản và kho lưu trữ riêng cho: " + u);
-                        loadUsersTable();
-                    } else {
-                        JOptionPane.showMessageDialog(this, "Tài khoản đã tồn tại!", "Lỗi", JOptionPane.ERROR_MESSAGE);
-                    }
+                if (u.isEmpty() || p.isEmpty()) {
+                    JOptionPane.showMessageDialog(this, "Vui lòng nhập đầy đủ tên tài khoản và mật khẩu!", "Thông báo", JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                if (u.contains("|") || u.contains("/") || u.contains("\\") || u.contains("..") || u.matches(".*\\s+.*") || p.contains("|")) {
+                    JOptionPane.showMessageDialog(this, "Tên tài khoản/mật khẩu chứa ký tự không hợp lệ (không dùng |, /, \\, .. hoặc khoảng trắng ở tên)!", "Lỗi", JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                if (UserManager.registerUser(u, p)) {
+                    JOptionPane.showMessageDialog(this, "Đã tạo tài khoản và kho lưu trữ riêng cho: " + u);
+                    loadUsersTable();
+                } else {
+                    JOptionPane.showMessageDialog(this, "Tài khoản đã tồn tại!", "Lỗi", JOptionPane.ERROR_MESSAGE);
                 }
             }
         });
@@ -370,8 +379,9 @@ public class FTPServerGUI extends JFrame {
         int ftpPort;
         try {
             ftpPort = Integer.parseInt(txtFtpPort.getText().trim());
+            if (ftpPort < 1 || ftpPort > 65535) throw new NumberFormatException();
         } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "Số cổng không hợp lệ!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Số cổng phải nằm trong khoảng 1 - 65535!", "Lỗi", JOptionPane.ERROR_MESSAGE);
             return;
         }
 

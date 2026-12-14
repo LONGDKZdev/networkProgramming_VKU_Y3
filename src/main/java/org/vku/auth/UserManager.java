@@ -123,7 +123,7 @@ public class UserManager {
         if (username == null || username.trim().isEmpty() || password == null) return false;
         String cleanUser = username.trim().toLowerCase();
         if (cleanUser.contains("|") || cleanUser.contains("/") || cleanUser.contains("\\")
-                || cleanUser.contains("..") || cleanUser.matches(".*\\s+.*")) {
+                || cleanUser.contains("..") || cleanUser.matches(".*\\s+.*") || password.contains("|")) {
             return false;
         }
         if (users.containsKey(cleanUser)) return false;
@@ -209,7 +209,7 @@ public class UserManager {
     }
 
     public static User getUser(String username) {
-        return users.get(username.toLowerCase());
+        return username != null ? users.get(username.toLowerCase()) : null;
     }
 
     public static List<String> getAllUsernames() {

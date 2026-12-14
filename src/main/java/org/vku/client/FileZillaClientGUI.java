@@ -421,17 +421,22 @@ public class FileZillaClientGUI extends JFrame {
                 JOptionPane.showMessageDialog(this, "Tên tài khoản và mật khẩu không được để trống!");
                 return;
             }
-            if (u.contains("|") || u.contains("/") || u.contains("\\") || u.contains("..") || u.matches(".*\\s+.*")) {
-                JOptionPane.showMessageDialog(this, "Tên tài khoản không được chứa khoảng trắng hoặc ký tự đặc biệt (/, \\, |, ..)!", "Lỗi", JOptionPane.WARNING_MESSAGE);
+            if (u.contains("|") || u.contains("/") || u.contains("\\") || u.contains("..") || u.matches(".*\\s+.*") || p.contains("|")) {
+                JOptionPane.showMessageDialog(this, "Tên tài khoản/mật khẩu chứa ký tự không hợp lệ (không dùng |, /, \\, .. hoặc khoảng trắng ở tên)!", "Lỗi", JOptionPane.WARNING_MESSAGE);
                 return;
             }
 
             String host = txtHost.getText().trim();
+            if (host.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Vui lòng nhập địa chỉ Host!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
             int port;
             try {
                 port = Integer.parseInt(txtPort.getText().trim());
+                if (port < 1 || port > 65535) throw new NumberFormatException();
             } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(this, "Cổng không hợp lệ!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, "Cổng phải nằm trong khoảng 1 - 65535!", "Lỗi", JOptionPane.ERROR_MESSAGE);
                 return;
             }
 
@@ -442,9 +447,11 @@ public class FileZillaClientGUI extends JFrame {
                         JOptionPane.showMessageDialog(this, "Đăng ký thành công tài khoản [" + u + "] trên Server!");
                         cbUser.addItem(u);
                         cbUser.setSelectedItem(u);
+                        txtPass.setEnabled(true);
                         txtPass.setText(p);
                     } else {
-                        JOptionPane.showMessageDialog(this, "Đăng ký thất bại! Tài khoản [" + u + "] đã tồn tại hoặc mất kết nối tới Server.", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                        String err = ftpCore.getLastError().isEmpty() ? ("Đăng ký thất bại! Tài khoản [" + u + "] đã tồn tại hoặc mất kết nối tới Server.") : ftpCore.getLastError();
+                        JOptionPane.showMessageDialog(this, err, "Lỗi", JOptionPane.ERROR_MESSAGE);
                         // Không thực hiện cbUser.setSelectedItem(u) khi trùng tài khoản
                     }
                 });
@@ -569,7 +576,10 @@ public class FileZillaClientGUI extends JFrame {
 
     private void deleteSelectedLocalFile() {
         int row = tblLocal.getSelectedRow();
-        if (row == -1) return;
+        if (row == -1) {
+            JOptionPane.showMessageDialog(this, "Vui lòng chọn tệp hoặc thư mục cần xóa ở bảng bên trái (Local Drive)!", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         String rawName = (String) modelLocal.getValueAt(row, 0);
         File target = new File(currentLocalDir, rawName.replace("📁 ", ""));
         int confirm = JOptionPane.showConfirmDialog(this, "Xác nhận xóa: " + target.getName() + "?", "Xác nhận", JOptionPane.YES_NO_OPTION);
@@ -595,7 +605,10 @@ public class FileZillaClientGUI extends JFrame {
             return;
         }
         int row = tblRemote.getSelectedRow();
-        if (row == -1) return;
+        if (row == -1) {
+            JOptionPane.showMessageDialog(this, "Vui lòng chọn tệp cần xóa ở bảng bên phải (Cloud Storage)!", "Thông báo", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
         String rawName = (String) modelRemote.getValueAt(row, 0);
         if (rawName.startsWith("📁 ")) {
             JOptionPane.showMessageDialog(this, "Tính năng xóa thư mục máy chủ đang được bảo vệ an toàn.");
@@ -606,6 +619,7 @@ public class FileZillaClientGUI extends JFrame {
             new Thread(() -> {
                 boolean ok = ftpCore.deleteFile(rawName);
                 if (ok) refreshRemote();
+                else SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(this, "Không thể xóa tệp [" + rawName + "] trên Server!", "Lỗi", JOptionPane.ERROR_MESSAGE));
             }).start();
         }
     }
@@ -620,7 +634,10 @@ public class FileZillaClientGUI extends JFrame {
     }
 
     private void createRemoteFolder() {
-        if (!ftpCore.isConnected()) return;
+        if (!ftpCore.isConnected()) {
+            JOptionPane.showMessageDialog(this, "Vui lòng kết nối tới FTP Server trước!");
+            return;
+        }
         String name = JOptionPane.showInputDialog(this, "Nhập tên thư mục muốn tạo trên Server:");
         if (name != null && !name.trim().isEmpty()) {
             new Thread(() -> {
@@ -640,11 +657,16 @@ public class FileZillaClientGUI extends JFrame {
 
     private void connectAction() {
         String host = txtHost.getText().trim();
+        if (host.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Vui lòng nhập địa chỉ Host!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
         int port;
         try {
             port = Integer.parseInt(txtPort.getText().trim());
+            if (port < 1 || port > 65535) throw new NumberFormatException();
         } catch (NumberFormatException ex) {
-            JOptionPane.showMessageDialog(this, "Cổng không hợp lệ!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Cổng phải nằm trong khoảng 1 - 65535!", "Lỗi", JOptionPane.ERROR_MESSAGE);
             return;
         }
         Object userObj = cbUser.getSelectedItem();
@@ -663,6 +685,10 @@ public class FileZillaClientGUI extends JFrame {
                         File userLocalFolder = new File("./ftp_storage_client/users/" + user.toLowerCase());
                         if (!userLocalFolder.exists()) userLocalFolder.mkdirs();
                         loadLocalDirectory(userLocalFolder);
+                    } else {
+                        File publicLocalFolder = new File("./ftp_storage_client/public");
+                        if (!publicLocalFolder.exists()) publicLocalFolder.mkdirs();
+                        loadLocalDirectory(publicLocalFolder);
                     }
 
                     refreshRemote();
@@ -683,6 +709,7 @@ public class FileZillaClientGUI extends JFrame {
                 btnDisconnect.setEnabled(false);
                 modelRemote.setRowCount(0);
                 txtRemotePath.setText("/");
+                setStatus("Đã ngắt kết nối");
             });
         }).start();
     }
@@ -786,6 +813,13 @@ public class FileZillaClientGUI extends JFrame {
                 countdownTimer.stop();
                 dialog.dispose();
                 disconnectAction();
+            }
+        });
+
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                countdownTimer.stop();
             }
         });
 

@@ -82,6 +82,7 @@ public class LoginDialog extends JFrame {
         contentPanel.add(btnPanel, BorderLayout.SOUTH);
 
         add(contentPanel);
+        getRootPane().setDefaultButton(btnLogin);
 
         // Logic ẩn/hiện mật khẩu
         char defaultEcho = txtPass.getEchoChar();
@@ -97,11 +98,16 @@ public class LoginDialog extends JFrame {
 
         btnLogin.addActionListener(e -> {
             String host = txtHost.getText().trim();
+            if (host.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Vui lòng nhập địa chỉ Máy chủ (Host)!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
             int port;
             try {
                 port = Integer.parseInt(txtPort.getText().trim());
+                if (port < 1 || port > 65535) throw new NumberFormatException();
             } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(this, "Cổng không hợp lệ!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, "Cổng phải nằm trong khoảng 1 - 65535!", "Lỗi", JOptionPane.ERROR_MESSAGE);
                 return;
             }
             String user = txtUser.getText().trim();
@@ -130,11 +136,16 @@ public class LoginDialog extends JFrame {
 
         btnRegister.addActionListener(e -> {
             String host = txtHost.getText().trim();
+            if (host.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Vui lòng nhập địa chỉ Máy chủ (Host)!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
             int port;
             try {
                 port = Integer.parseInt(txtPort.getText().trim());
+                if (port < 1 || port > 65535) throw new NumberFormatException();
             } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(this, "Cổng không hợp lệ!", "Lỗi", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(this, "Cổng phải nằm trong khoảng 1 - 65535!", "Lỗi", JOptionPane.ERROR_MESSAGE);
                 return;
             }
 
@@ -145,8 +156,8 @@ public class LoginDialog extends JFrame {
                 JOptionPane.showMessageDialog(this, "Vui lòng nhập tài khoản và mật khẩu cần đăng ký!", "Thông báo", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            if (user.contains("|") || user.contains("/") || user.contains("\\") || user.contains("..") || user.matches(".*\\s+.*")) {
-                JOptionPane.showMessageDialog(this, "Tên tài khoản không được chứa khoảng trắng hoặc ký tự đặc biệt (/, \\, |, ..)!", "Lỗi định dạng", JOptionPane.WARNING_MESSAGE);
+            if (user.contains("|") || user.contains("/") || user.contains("\\") || user.contains("..") || user.matches(".*\\s+.*") || pass.contains("|")) {
+                JOptionPane.showMessageDialog(this, "Tên tài khoản/mật khẩu chứa ký tự không hợp lệ (không dùng |, /, \\, .. hoặc khoảng trắng ở tên)!", "Lỗi định dạng", JOptionPane.WARNING_MESSAGE);
                 return;
             }
 

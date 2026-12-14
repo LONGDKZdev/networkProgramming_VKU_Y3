@@ -177,10 +177,10 @@ public class FTPClientCore {
         }
 
         String[] parts = response.substring(start + 1, end).split(",");
-        int dataPort = (Integer.parseInt(parts[4]) << 8) + Integer.parseInt(parts[5]);
+        int dataPort = (Integer.parseInt(parts[4].trim()) << 8) + Integer.parseInt(parts[5].trim());
 
         String dataHost = (this.host != null && !this.host.isEmpty()) ? this.host :
-                (parts[0] + "." + parts[1] + "." + parts[2] + "." + parts[3]);
+                (parts[0].trim() + "." + parts[1].trim() + "." + parts[2].trim() + "." + parts[3].trim());
 
         Socket dataSocket = new Socket();
         dataSocket.connect(new java.net.InetSocketAddress(dataHost, dataPort), 10000);

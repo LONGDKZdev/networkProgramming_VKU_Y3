@@ -105,7 +105,7 @@ public class SessionManager {
 
     public static void updateAction(String sessionId, String action) {
         SessionInfo info = activeSessions.get(sessionId);
-        if (info != null) {
+        if (info != null && !info.isKicking) {
             info.setCurrentAction(action);
             notifyChange();
         }

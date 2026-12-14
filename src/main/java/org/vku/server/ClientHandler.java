@@ -58,24 +58,16 @@ public class ClientHandler implements Runnable {
                 String commandName = parts[0].toUpperCase();
                 String argument = parts.length > 1 ? parts[1] : "";
 
+                String actor = session.getCurrentUser() != null ? session.getCurrentUser().getUsername() : clientAddr;
                 switch (commandName) {
-                    case "STOR" -> {
-                        SessionManager.updateAction(sessionId, "Dang tai len: " + argument);
-                        logMsg("[UPLOAD] " + (session.getCurrentUser() != null ? session.getCurrentUser().getUsername() : clientAddr) + " dang tai len: " + argument);
-                    }
+                    case "STOR" -> SessionManager.updateAction(sessionId, "Dang tai len: " + argument);
                     case "RETR" -> {
                         SessionManager.updateAction(sessionId, "Dang tai ve: " + argument);
-                        logMsg("[DOWNLOAD] " + (session.getCurrentUser() != null ? session.getCurrentUser().getUsername() : clientAddr) + " dang tai ve: " + argument);
+                        logMsg("[DOWNLOAD] " + actor + " dang tai ve: " + argument);
                     }
                     case "LIST", "NLST" -> SessionManager.updateAction(sessionId, "Quet thu muc");
-                    case "DELE" -> {
-                        SessionManager.updateAction(sessionId, "Xoa: " + argument);
-                        logMsg("[DELETE] " + (session.getCurrentUser() != null ? session.getCurrentUser().getUsername() : clientAddr) + " da xoa: " + argument);
-                    }
-                    case "MKD", "XMKD" -> {
-                        SessionManager.updateAction(sessionId, "Tao thu muc: " + argument);
-                        logMsg("[MKD] " + (session.getCurrentUser() != null ? session.getCurrentUser().getUsername() : clientAddr) + " tao thu muc: " + argument);
-                    }
+                    case "DELE" -> SessionManager.updateAction(sessionId, "Xoa: " + argument);
+                    case "MKD", "XMKD" -> SessionManager.updateAction(sessionId, "Tao thu muc: " + argument);
                     case "PASS" -> {
                         FTPCommand command = CommandFactory.getCommand(commandName);
                         command.execute(argument, session, writer);
@@ -93,6 +85,12 @@ public class ClientHandler implements Runnable {
 
                 FTPCommand command = CommandFactory.getCommand(commandName);
                 command.execute(argument, session, writer);
+
+                switch (commandName) {
+                    case "STOR" -> logMsg("[UPLOAD] " + actor + " da tai len: " + argument);
+                    case "DELE" -> logMsg("[DELETE] " + actor + " da xoa: " + argument);
+                    case "MKD", "XMKD" -> logMsg("[MKD] " + actor + " da tao thu muc: " + argument);
+                }
 
                 if ("QUIT".equalsIgnoreCase(commandName)) {
                     break;
